@@ -14,10 +14,11 @@ Options:
   -o, --output <file>  Where to write the HTML (default: <deck>.html next to the
                        deck, or <deck>-print.html with --print). Must end in .html;
                        missing folders are created.
-      --root <dir>     Project root: the folder searched for the theme, bibliography,
-                       images, fonts and includes. Default: the nearest ancestor of
-                       the deck containing _quarto.yml, else the current directory if
-                       the deck is under it, else the deck's folder.
+      --root <dir>     Project folder: where the theme, bibliography, images, fonts
+                       and includes are looked up. Default: the nearest folder above
+                       the deck containing _quarto.yml, else the deck's own folder,
+                       wherever the command is run from. Paths starting with ../ in
+                       the deck reach outside it.
       --print          Write the print variant instead (opens the browser's print
                        dialog, one slide per page — for saving as PDF)
   -v, --verbose        Also show pandoc's informational notes

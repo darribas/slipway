@@ -1079,6 +1079,23 @@ Both commands (a-Shell and desktop), through shared helpers in `cli/src/args.ts`
 
 CLI 0.2.0. The a-Shell script keys its cached pandoc on the version, so a new version never reuses an old window's instance.
 
+### Increment 45: read only what a deck uses; project rules live in core
+
+- **One set of rules.** `core/src/paths.ts` (exported as `paths`) holds the POSIX path helpers, the ignore rule and the project-folder rule. The a-Shell adapter's `posix.ts` and most of the extension's `paths.ts` are gone. The ignore rule had drifted: the desktop command skipped hidden folders but not hidden files, so an Emacs lock link crashed it and a macOS `._theme.scss` broke the theme.
+- **Only the files in use.** `buildRenderInputs` read every image, font and markdown file in the project. It now reads images whose name appears in the deck or its includes, fonts whose name appears in the theme (all of them if the theme computes its `url()`s), and the includes the deck names. `core/src/references.ts` does the scanning and errs towards reading too much. Goldens unchanged.
+- **One implementation, sync and async.** The rules are a generator that yields the file accesses it needs; `buildRenderInputs` and `buildRenderInputsSync` only differ in how they answer.
+- `ProjectFS` gains an optional `isFile`, asked about `../` paths that lead out of the project.
+- A declared theme or `.bib` *file* that isn't there gives a warning. Which file is used instead has not changed; that, along with theme lists and named themes, is a separate discussion.
+- The test copy of the demo project now has `references.bib` and `theme.scss` under `assets/`, where the PWA seeds them.
+
+### Increment 45b: the project is the deck's folder, not the current one
+
+`slipway render gamma/deck.qmd`, run from a folder holding three talks, took that whole folder as the project: it read all three talks and used the alphabetically first theme, `alpha/`'s. The current directory no longer counts, in either command. The order is `--root`, the nearest `_quarto.yml` above the deck, the deck's own folder. `../` paths written in the deck still work, including the fonts of a theme found that way.
+
+**What can change for an existing deck:** one in a sub-folder that wrote `assets/x.png` for a file in the *parent's* `assets/` relied on being run from the parent. It now needs `../assets/x.png`, `--root`, or a `_quarto.yml` in the parent.
+
+CLI 0.3.0.
+
 ## Repo cleanup (deferred)
 
 Small tidy-ups to land at the next natural stopping point — none are blocking, all are bookkeeping. (`phase0/` removal and KaTeX inlining were cleared — see increments 25 and 22.)

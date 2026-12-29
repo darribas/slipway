@@ -2,52 +2,11 @@
 // Everything is a POSIX path string — what vscode.Uri.path holds on every
 // file-system provider, local or virtual.
 
-/**
- * Path of `filePath` relative to the folder `rootPath`, or null when the
- * file is not inside it. Both are absolute POSIX paths.
- */
-export function relativeTo(rootPath: string, filePath: string): string | null {
-  const root = rootPath.endsWith("/") ? rootPath : rootPath + "/";
-  if (!filePath.startsWith(root)) return null;
-  const rel = filePath.slice(root.length);
-  return rel === "" ? null : rel;
-}
+import { paths } from "@slipway/core";
 
-/**
- * Files Slipway never treats as part of a project: anything under
- * node_modules or under a hidden folder (.git, .quarto, .venv, …), and
- * hidden files themselves. Same rule as the CLI's directory walker, so both
- * surfaces see the same project and render the same HTML.
- */
-export function isIgnoredProjectPath(relativePath: string): boolean {
-  return relativePath.split("/").some((segment) => segment === "node_modules" || segment.startsWith("."));
-}
-
-export function basename(path: string): string {
-  return path.slice(path.lastIndexOf("/") + 1);
-}
-
-export function dirname(path: string): string {
-  const i = path.lastIndexOf("/");
-  return i <= 0 ? "/" : path.slice(0, i);
-}
-
-export function extname(path: string): string {
-  const name = basename(path);
-  const i = name.lastIndexOf(".");
-  return i <= 0 ? "" : name.slice(i);
-}
-
-/** Collapse `.` and `..` segments of an absolute POSIX path. */
-export function normalize(path: string): string {
-  const out: string[] = [];
-  for (const segment of path.split("/")) {
-    if (segment === "" || segment === ".") continue;
-    if (segment === "..") out.pop();
-    else out.push(segment);
-  }
-  return "/" + out.join("/");
-}
+// Shared with the CLI and the a-Shell adapter, so every surface sees the same
+// project and renders the same HTML.
+export const { basename, dirname, extname, isIgnoredProjectPath, normalize, pathInside: relativeTo } = paths;
 
 /**
  * Expand the `slipway.exportPath` template for a deck into an absolute POSIX

@@ -52,6 +52,9 @@ core/                                  @slipway/core — the shared renderer.
                                        no bundler-specific imports.
   src/                                 render, sass, preprocess,
                                        inline-assets, frontmatter,
+                                       project (which files a deck needs),
+                                       references, paths (project-folder and
+                                       ignore rules, POSIX path helpers),
                                        path-resolve, print, host (global
                                        fallbacks), pandoc-core.js (vendored
                                        wasm glue), index.ts (public API)
@@ -80,7 +83,7 @@ themes/                                bundled themes, one folder each
                                        themes as a project, for tests
 cli/                                   the `slipway` command (Node)
   src/cli.ts                           args, exit codes, render flow
-  src/node-fs.ts, src/root.ts          node:fs ProjectFS, project-root rules
+  src/node-fs.ts, src/root.ts          node:fs ProjectFS, --root handling
   src/bin.ts                           executable entry
   src/args.ts                          usage text + arg parsing (shared)
   src/ashell/                          the a-Shell adapter: one IIFE script

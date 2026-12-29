@@ -1,26 +1,18 @@
 // ProjectFS over node:fs — the CLI's view of a project folder.
 
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
+import { paths } from "@slipway/core";
 import type { ProjectFS } from "@slipway/core";
-
-/**
- * Directories never treated as part of a project: dependency trees and
- * anything hidden (.git, .quarto, .venv, …). The renderer reads every image,
- * font and markdown file in the project, so these would only add noise
- * (and, for node_modules, a lot of it).
- */
-function skipDir(name: string): boolean {
-  return name === "node_modules" || name.startsWith(".");
-}
 
 async function walk(root: string, rel: string, out: string[]): Promise<void> {
   const entries = await readdir(rel ? join(root, rel) : root, { withFileTypes: true });
   for (const entry of entries) {
+    if (paths.isIgnoredProjectPath(entry.name)) continue;
     const path = rel ? `${rel}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
-      if (!skipDir(entry.name)) await walk(root, path, out);
+      await walk(root, path, out);
     } else if (entry.isFile() || entry.isSymbolicLink()) {
       out.push(path);
     }
@@ -37,6 +29,7 @@ export function nodeProjectFS(root: string): ProjectFS {
       await walk(root, "", out);
       return out.sort();
     },
+    isFile: async (path) => (await stat(abs(path)).catch(() => null))?.isFile() ?? false,
     readText: (path) => readFile(abs(path), "utf8"),
     readBytes: async (path) => new Uint8Array(await readFile(abs(path))),
   };

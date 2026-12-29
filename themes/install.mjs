@@ -16,7 +16,7 @@
 // Plain Node ESM with no dependencies, so any package's tests (and CI
 // scripts) can import it by relative path — there's no root workspace.
 
-import { cpSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,6 +44,10 @@ export function installThemes(projectDir) {
 
 let demoDir = null;
 
+// Where the PWA puts the template's two loose files when it seeds a project
+// (app/src/storage/seed.ts); the demo decks refer to them there.
+const SEEDED_UNDER_ASSETS = ["references.bib", "theme.scss"];
+
 /**
  * The demo template with the bundled themes installed: a temp folder laid out
  * exactly like a freshly seeded project. Built once per process.
@@ -52,6 +56,7 @@ export function demoProject() {
   if (!demoDir) {
     demoDir = mkdtempSync(join(tmpdir(), "slipway-demo-"));
     cpSync(DEMO_TEMPLATE, demoDir, { recursive: true });
+    for (const name of SEEDED_UNDER_ASSETS) renameSync(join(demoDir, name), join(demoDir, "assets", name));
     installThemes(demoDir);
     const dir = demoDir;
     process.on("exit", () => rmSync(dir, { recursive: true, force: true }));

@@ -19,11 +19,12 @@ export interface RenderInputs {
    * basenames only. Fonts are always matched by basename.
    */
   assets: Map<string, Uint8Array>;
-  // Files available for {{< include path >}} resolution. Keyed by both the
-  // project-relative path and the basename so the shortcode's argument can be
-  // either form (preprocess.ts's expandIncludes tries basename first, then
-  // path). Empty when the project has no .qmd/.md siblings to include.
+  // Files available for {{< include path >}} resolution. Keyed by project
+  // path, path relative to the deck and basename, so the shortcode's argument
+  // can be any of them. Holds the files the deck's shortcodes name.
   includes: Map<string, string>;
+  /** Messages from gathering the files (a declared theme that isn't there). */
+  diagnostics?: RenderDiagnostic[];
 }
 
 export interface RenderDiagnostic {

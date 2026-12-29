@@ -7,6 +7,7 @@ export { finalizeRender, prepareRender, renderDeck, renderDeckSync } from "./ren
 export { buildPrintVariant } from "./print";
 export { buildRenderInputs, buildRenderInputsSync, relativeTo } from "./project";
 export type { ProjectFS, ProjectFSSync } from "./project";
+export * as paths from "./paths";
 export { createPandocInstance } from "./pandoc-core.js";
 export { createPandocInstanceSync } from "./pandoc-sync.js";
 export type { PandocInstanceSync } from "./pandoc-sync.js";

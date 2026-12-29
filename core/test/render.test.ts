@@ -20,6 +20,7 @@ import { describe, expect, test } from "vitest";
 import {
   buildPrintVariant,
   buildRenderInputs,
+  paths,
   extractDeclarations,
   finalizeRender,
   inlineFontUrls,
@@ -44,8 +45,8 @@ const FIGTREE = resolve(DEMO, "assets/fonts/figtree");
 async function loadDemoInputs(): Promise<RenderInputs> {
   const [qmd, scss, bib, snippet] = await Promise.all([
     readFile(resolve(DEMO, "demos/slide.qmd"),  "utf8"),
-    readFile(resolve(DEMO, "theme.scss"),       "utf8"),
-    readFile(resolve(DEMO, "references.bib"),   "utf8"),
+    readFile(resolve(DEMO, "assets/theme.scss"),       "utf8"),
+    readFile(resolve(DEMO, "assets/references.bib"),   "utf8"),
     readFile(resolve(DEMO, "demos/_snippet.qmd"), "utf8"),
   ]);
   return {
@@ -163,7 +164,7 @@ describe("slipway-demo deck", () => {
     // treats these as plain CSS comments so Slipway's render is unaffected, but
     // their presence is what lets a user `quarto render` an exported Slipway
     // project unchanged.
-    const scss = await readFile(resolve(DEMO, "theme.scss"), "utf8");
+    const scss = await readFile(resolve(DEMO, "assets/theme.scss"), "utf8");
     expect(scss).toMatch(/\/\*--\s*scss:defaults\s*--\*\//);
     expect(scss).toMatch(/\/\*--\s*scss:rules\s*--\*\//);
   });
@@ -671,11 +672,14 @@ describe("buildRenderInputs", () => {
     expect(inputs.stylesheet).toBe("/* only */");
   });
 
-  test("collects image and font assets by basename, project path and deck-relative path, ignoring other files", async () => {
+  test("collects the images and fonts in use by basename, project path and deck-relative path", async () => {
     const inputs = await buildRenderInputs("demos/deck.qmd", memProjectFS({
-      "demos/deck.qmd": deck(""),
+      "demos/deck.qmd": deck("") + "\n![](../assets/pic.PNG)\n",
+      "assets/theme.scss": "@font-face { src: url('fonts/x/face.woff2'); }",
       "assets/pic.PNG": png,
       "assets/fonts/x/face.woff2": png,
+      "assets/fonts/x/unused.woff2": png,
+      "assets/unused.png": png,
       "notes.txt": "nope",
     }));
     expect([...inputs.assets.keys()].sort()).toEqual([
@@ -793,8 +797,9 @@ describe("buildRenderInputs", () => {
 
   test("include candidates are keyed by path and basename, excluding the deck", async () => {
     const inputs = await buildRenderInputs("demos/deck.qmd", memProjectFS({
-      "demos/deck.qmd": deck(""),
+      "demos/deck.qmd": deck("") + "\n{{< include _snippet.qmd >}}\n\n{{< include ../README.md >}}\n",
       "demos/_snippet.qmd": "first",
+      "demos/other-deck.qmd": "not included",
       "other/_snippet.qmd": "second",
       "README.md": "readme",
     }));
@@ -804,6 +809,96 @@ describe("buildRenderInputs", () => {
     // Basename collisions: the first path in sorted order wins.
     expect(inputs.includes.get("_snippet.qmd")).toBe("first");
     expect(inputs.includes.get("README.md")).toBe("readme");
+    expect(inputs.includes.has("demos/other-deck.qmd")).toBe(false);
+  });
+
+  // Reading every image in the folder made ten unused 4 MB photos cost over
+  // a second per render.
+  test("reads only the files the deck, its includes and its theme mention", async () => {
+    const files: Record<string, string | Uint8Array> = {
+      "deck.qmd": deck("theme: t.scss\n") + "\n![](my%20photo.jpg)\n\n{{< include _part.qmd >}}\n",
+      "_part.qmd": "![](img/in-part.png)\n",
+      "t.scss": "$n: 'computed'; @font-face { src: url('fonts/named.woff2'); }",
+      "a.scss": "unused", "refs.bib": "@misc{a}", "notes.md": "unused",
+      "my photo.jpg": png, "img/in-part.png": png, "img/unused.png": png,
+      "fonts/named.woff2": png, "fonts/computed.woff2": png,
+    };
+    const read: string[] = [];
+    const fs = memProjectFS(files);
+    const tracking = {
+      ...fs,
+      readText: (p: string) => (read.push(p), fs.readText(p)),
+      readBytes: (p: string) => (read.push(p), fs.readBytes(p)),
+    };
+    await buildRenderInputs("deck.qmd", tracking);
+    expect(read.sort()).toEqual(["_part.qmd", "deck.qmd", "fonts/named.woff2", "img/in-part.png", "my photo.jpg", "refs.bib", "t.scss"]);
+
+    // A theme that assembles its font URLs can't be read that way: load all fonts.
+    files["t.scss"] = "$n: 'computed'; @font-face { src: url('fonts/' + $n + '.woff2'); }";
+    const inputs = await buildRenderInputs("deck.qmd", fs);
+    expect(inputs.assets.has("computed.woff2")).toBe(true);
+  });
+
+  // The CLI's project is the deck's own folder; `../` reaches out of it.
+  describe("files outside the project folder", () => {
+    const outside = {
+      "../assets/theme.scss": "@font-face { src: url('fonts/face.woff2'); }",
+      "../assets/fonts/face.woff2": png,
+      "../assets/refs.bib": "@misc{outside}",
+      "../assets/plate.png": png,
+      "../shared/_intro.qmd": "shared intro",
+    };
+    const qmd =
+      deck("theme: ../assets/theme.scss\nbibliography: ../assets/refs.bib\n") +
+      "\n![](../assets/plate.png)\n\n{{< include ../shared/_intro.qmd >}}\n";
+
+    test("are used when the deck names them with ../", async () => {
+      const inputs = await buildRenderInputs("deck.qmd", memProjectFS({ "deck.qmd": qmd, "other.scss": "no", ...outside }));
+      expect(inputs.stylesheet).toContain("face.woff2");
+      expect(inputs.bib).toBe("@misc{outside}");
+      expect(inputs.assets.get("../assets/plate.png")).toEqual(png);
+      expect(inputs.assets.get("face.woff2")).toEqual(png);
+      expect(inputs.includes.get("../shared/_intro.qmd")).toBe("shared intro");
+      expect(inputs.diagnostics).toEqual([]);
+    });
+
+    test("are never picked up otherwise", async () => {
+      const inputs = await buildRenderInputs("deck.qmd", memProjectFS({ "deck.qmd": deck(""), ...outside }));
+      expect(inputs.stylesheet).toBe("");
+      expect(inputs.bib).toBeNull();
+      expect(inputs.assets.size).toBe(0);
+    });
+  });
+
+  test("a declared theme or bibliography file that isn't there is reported", async () => {
+    const inputs = await buildRenderInputs("deck.qmd", memProjectFS({
+      "deck.qmd": deck("theme: ../assets/gone.scss\nbibliography: gone.bib\n"), "only.scss": "/* only */",
+    }));
+    expect(inputs.diagnostics!.map((d) => d.message)).toEqual([
+      'theme "../assets/gone.scss" not found; using only.scss',
+      'bibliography "gone.bib" not found; rendering without a bibliography',
+    ]);
+    expect(prepareRender(inputs).ctx.diagnostics.map((d) => d.severity)).toContain("warning");
+  });
+
+  test("project folder: nearest _quarto.yml above the deck, else the deck's own folder", () => {
+    const root = (deckPath: string, ...files: string[]) => paths.findProjectRoot(deckPath, (p) => files.includes(p));
+    expect(root("/docs/talks/a/deck.qmd")).toBe("/docs/talks/a");
+    expect(root("/docs/talks/a/deck.qmd", "/docs/_quarto.yml")).toBe("/docs");
+    expect(root("/docs/talks/a/deck.qmd", "/docs/_quarto.yml", "/docs/talks/_quarto.yaml")).toBe("/docs/talks");
+    expect(root("/deck.qmd")).toBe("/");
+    expect(root("/a/deck.qmd", "/_quarto.yml")).toBe("/");
+  });
+
+  test("path helpers", () => {
+    expect(paths.normalize("a/./b/../../../c")).toBe("../c");
+    expect(paths.normalize("/a/../../c")).toBe("/c");
+    expect(paths.normalize(".")).toBe(".");
+    expect(paths.resolvePath("/w", "~/x", "/home/me")).toBe("/home/me/x");
+    expect(paths.pathInside("/a/b", "/a/b/c/d.qmd")).toBe("c/d.qmd");
+    expect(paths.pathInside("/a/b", "/a/bc/d.qmd")).toBeNull();
+    expect(["a/.git/x", ".#deck.qmd", "x/._a.scss", "node_modules/p"].every(paths.isIgnoredProjectPath)).toBe(true);
+    expect(paths.isIgnoredProjectPath("a/b.qmd")).toBe(false);
   });
 });
 

@@ -32,14 +32,15 @@ export function dirProjectFS(root: string, overlay: Record<string, string> = {})
   };
 }
 
-/** An in-memory ProjectFS for unit tests. */
+/** An in-memory ProjectFS for unit tests. Files under `../` are outside the project. */
 export function memProjectFS(files: Record<string, string | Uint8Array>): ProjectFS {
   const get = (p: string) => {
     if (!(p in files)) throw new Error(`no such file: ${p}`);
     return files[p];
   };
   return {
-    listFiles: async () => Object.keys(files).sort(),
+    listFiles: async () => Object.keys(files).filter((p) => !p.startsWith("../")).sort(),
+    isFile: async (p) => p in files,
     readText: async (p) => {
       const d = get(p);
       return typeof d === "string" ? d : new TextDecoder().decode(d);
