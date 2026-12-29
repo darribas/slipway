@@ -15,13 +15,13 @@ copy next to the command, so you can read it later offline with
 Online, in the full a-Shell app (not a-Shell mini). About 57 MB in total:
 
 ```sh
-mkdir -p ~/Documents/bin
-cd ~/Documents/bin
-curl -L -O https://darribas.github.io/slipway/cli/slipway-ashell.js
-curl -L -O https://darribas.github.io/slipway/cli/pandoc.wasm
-curl -L -o slipway-README.md https://darribas.github.io/slipway/cli/README.md
 cd ~/Documents
+curl -L -O https://darribas.github.io/slipway/cli/install.sh
+sh install.sh
 ```
+
+It puts `slipway-ashell.js`, `pandoc.wasm`, this page and an update script in
+`~/Documents/bin`. You can delete `install.sh` afterwards.
 
 Check it:
 
@@ -31,11 +31,10 @@ jsc ~/Documents/bin/slipway-ashell.js --version
 
 ### Optional: a short `slipway` command
 
-Add an alias to the file a-Shell runs at the start of every window:
-
-```sh
-echo "alias slipway='jsc ~/Documents/bin/slipway-ashell.js'" >> ~/Documents/.profile
-```
+Run the installer as `sh install.sh alias` (or, later,
+`sh ~/Documents/bin/slipway-update.sh alias`). It adds one `alias slipway=…`
+line to `~/Documents/.profile`, the file a-Shell runs at the start of every
+window.
 
 Open a new window (or run `source ~/Documents/.profile`), then `slipway --version`.
 If your a-Shell reports that `alias` is not found, skip this and use the full
@@ -64,7 +63,7 @@ pick up theme updates. It refuses to overwrite an existing folder.
 slipway render deck.qmd                  # writes deck.html next to deck.qmd
 slipway render deck.qmd -o out.html
 slipway render slides/deck.qmd --root .  # project root = current folder
-slipway render deck.qmd --print          # print variant, for "Save as PDF" in Safari
+slipway render deck.qmd --print          # writes deck-print.html, for "Save as PDF" in Safari
 slipway render deck.qmd --verbose        # also show informational notes
 slipway --help
 ```
@@ -72,6 +71,9 @@ slipway --help
 (Without the alias, replace `slipway` with `jsc ~/Documents/bin/slipway-ashell.js`.)
 
 From Vim: `:!slipway render %`
+
+`-o` only accepts `.html` files, so it can't overwrite a deck, and it creates
+folders that don't exist yet.
 
 Open the resulting `.html` from the Files app in Safari to present it. It
 needs no connection.
@@ -107,16 +109,15 @@ folder (`slipway render slides/deck.qmd`) or pass `--root ..`.
 
 ## Update
 
-Download the two files again (online):
+Online:
 
 ```sh
-cd ~/Documents/bin
-curl -L -O https://darribas.github.io/slipway/cli/slipway-ashell.js
-curl -L -O https://darribas.github.io/slipway/cli/pandoc.wasm
-curl -L -o slipway-README.md https://darribas.github.io/slipway/cli/README.md
+sh ~/Documents/bin/slipway-update.sh
 jsc --reset
-cd ~/Documents
 ```
+
+`pandoc.wasm` is only downloaded again if it has changed. If you installed
+slipway before this script existed, follow the install steps once.
 
 `slipway --version` shows what you have.
 
@@ -124,7 +125,8 @@ cd ~/Documents
 
 ```sh
 jsc --reset
-rm ~/Documents/bin/slipway-ashell.js ~/Documents/bin/pandoc.wasm ~/Documents/bin/slipway-README.md
+cd ~/Documents/bin
+rm slipway-ashell.js slipway-README.md slipway-update.sh pandoc.wasm pandoc.wasm.sha256
 ```
 
 If you added the alias, delete the `alias slipway=…` line from

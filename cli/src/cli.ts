@@ -3,7 +3,7 @@
 // the thin executable wrapper.
 
 import { existsSync, statSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 
 import {
@@ -15,7 +15,7 @@ import {
 } from "@slipway/core";
 
 import pkg from "../package.json";
-import { UsageError, USAGE, parseRenderArgs } from "./args";
+import { UsageError, USAGE, checkOutput, defaultOutputName, parseRenderArgs } from "./args";
 import type { RenderArgs } from "./args";
 import { nodeProjectFS } from "./node-fs";
 import { findProjectRoot, isInside, toProjectPath } from "./root";
@@ -46,7 +46,8 @@ async function render(args: RenderArgs, env: CliEnv): Promise<number> {
   }
   const outAbs = args.output
     ? resolve(env.cwd, args.output)
-    : join(dirname(deckAbs), basename(deckAbs, extname(deckAbs)) + ".html");
+    : join(dirname(deckAbs), defaultOutputName(basename(deckAbs, extname(deckAbs)), args.print));
+  checkOutput(outAbs, deckAbs, args.output ?? outAbs);
 
   const inputs = await buildRenderInputs(toProjectPath(root, deckAbs), nodeProjectFS(root));
 
@@ -71,7 +72,13 @@ async function render(args: RenderArgs, env: CliEnv): Promise<number> {
     return EXIT_RENDER_ERROR;
   }
 
-  await writeFile(outAbs, html, "utf8");
+  try {
+    await mkdir(dirname(outAbs), { recursive: true });
+    await writeFile(outAbs, html, "utf8");
+  } catch (err) {
+    env.stderr(`error: could not write ${args.output ?? outAbs}: ${err instanceof Error ? err.message : String(err)}\n`);
+    return EXIT_RENDER_ERROR;
+  }
   const shown = isInside(env.cwd, outAbs) ? relative(env.cwd, outAbs) : outAbs;
   env.stdout(`Output created: ${shown}\n`);
   return EXIT_OK;

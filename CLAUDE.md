@@ -87,6 +87,8 @@ cli/                                   the `slipway` command (Node)
                                        for `jsc` → dist/slipway-ashell.js
   new-deck.sh                          POSIX sh: new deck folder with a
                                        bundled theme (published at /cli/)
+  install.sh                           POSIX sh: install / update slipway in
+                                       a-Shell (published at /cli/)
   scripts/build.mjs                    esbuild → dist/slipway.mjs, copies
                                        pandoc.wasm next to it
   test/cli.test.ts                     in-process + built-artifact tests

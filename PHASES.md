@@ -1065,6 +1065,20 @@ a-Shell itself is still stood in for: `jsc` calls are synchronous requests to a 
 
 It is a separate package (like `vscode/test-web`) because it needs a browser download, with its own CI job, `ashell-webkit`. This sandbox can't download WebKit; `SLIPWAY_BROWSER=chromium npm test` runs the same tests in Chromium.
 
+### Increment 44: output files that can't destroy work
+
+Both commands (a-Shell and desktop), through shared helpers in `cli/src/args.ts`:
+
+- `-o` refuses the deck itself and anything that isn't `.html`. `slipway render deck.qmd -o deck.qmd` used to replace the deck with its own render and report success.
+- `--print` writes `<deck>-print.html` by default. It used to overwrite the normal `<deck>.html`.
+- `-o` creates missing folders, and says so plainly when it can't. On a-Shell that is `jsc.makeFolder`, one level at a time. The method is described in a community guide to a-Shell and has not been run on the device; if it fails, the message is "could not create the output folder". The desktop command printed a stack trace here.
+
+### Increment 44b: `install.sh`, one command to install and update in a-Shell
+
+`cli/install.sh` (published at `/slipway/cli/install.sh`) replaces the list of `curl` lines. It downloads next to the installed files and swaps them in when complete, so a dropped connection leaves the old version working. It leaves itself behind as `~/Documents/bin/slipway-update.sh`. The site now publishes `pandoc.wasm.sha256`, and the 56 MB wasm is only fetched when that differs from the installed copy's. `sh install.sh alias` adds the `slipway` alias to `~/Documents/.profile`, once; it stays opt-in because aliases are untested on the device. `cli/test/install.test.ts` runs it under `sh` against a local folder.
+
+CLI 0.2.0. The a-Shell script keys its cached pandoc on the version, so a new version never reuses an old window's instance.
+
 ## Repo cleanup (deferred)
 
 Small tidy-ups to land at the next natural stopping point — none are blocking, all are bookkeeping. (`phase0/` removal and KaTeX inlining were cleared — see increments 25 and 22.)

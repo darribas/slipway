@@ -33,7 +33,7 @@ import {
 import type { PandocInstanceSync, ProjectFSSync } from "@slipway/core";
 
 import pkg from "../../package.json";
-import { UsageError, USAGE, parseRenderArgs } from "../args";
+import { UsageError, USAGE, checkOutput, defaultOutputName, parseRenderArgs } from "../args";
 import type { RenderArgs } from "../args";
 import { base64ToBytes } from "./base64";
 import { basename, dirname, relativeTo, resolvePath, stripExtension } from "./posix";
@@ -47,6 +47,7 @@ declare const jsc: {
   isFile(path: string): boolean;
   isDirectory(path: string): boolean;
   getFileSize(path: string): number;
+  makeFolder(path: string): unknown;
 };
 declare function prompt(message: string): string | null;
 
@@ -148,6 +149,19 @@ function loadPandoc(cwd: string, verbose: boolean): PandocInstanceSync {
   return pandoc;
 }
 
+/** `mkdir -p`: jsc.makeFolder makes one level, and reports failure in its result. */
+function makeFolders(dir: string): void {
+  if (jsc.isDirectory(dir)) return;
+  const parent = dirname(dir);
+  if (parent !== dir) makeFolders(parent);
+  try {
+    jsc.makeFolder(dir);
+  } catch {
+    /* checked below */
+  }
+  if (!jsc.isDirectory(dir)) throw new Error(`could not create the output folder ${dir}`);
+}
+
 function render(args: RenderArgs): void {
   const cwd = currentDirectory();
   const deck = resolvePath(cwd, args.deck, env.HOME);
@@ -158,7 +172,8 @@ function render(args: RenderArgs): void {
   if (!deckPath) throw new UsageError(`the deck is not inside the project root (${root})`);
   const target = args.output
     ? resolvePath(cwd, args.output, env.HOME)
-    : `${dirname(deck)}/${stripExtension(basename(deck))}.html`;
+    : `${dirname(deck)}/${defaultOutputName(stripExtension(basename(deck)), args.print)}`;
+  checkOutput(target, deck, args.output ?? target);
 
   const inputs = buildRenderInputsSync(deckPath, jscProjectFS(root));
   const result = renderDeckSync(loadPandoc(cwd, args.verbose), inputs);
@@ -173,6 +188,7 @@ function render(args: RenderArgs): void {
   }
 
   const html = args.print ? buildPrintVariant(result.html) : result.html;
+  makeFolders(dirname(target));
   jsc.writeFile(target, html);
   // The content travels to the app as one message; make sure all of it landed.
   const expected = new TextEncoder().encode(html).length;
