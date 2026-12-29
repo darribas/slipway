@@ -14,7 +14,7 @@ Needs Node.js 20 or newer. There is no registry package; install the tarball
 straight from the project site:
 
 ```sh
-npm install -g https://darribas.github.io/slipway/cli/slipway-cli-0.4.0.tgz
+npm install -g https://darribas.github.io/slipway/cli/slipway-cli-0.5.0.tgz
 ```
 
 The tarball is about 16 MB (it carries `pandoc.wasm`, 56 MB unpacked) and has
@@ -54,6 +54,12 @@ Where you run the command from makes no difference. A path that starts with
 ../assets/imago.scss` uses that file if it exists. Otherwise paths are resolved
 forgivingly inside the project folder: a bare file name is enough when it is
 unambiguous. Hidden files and folders and `node_modules` are ignored.
+
+**Images and videos** are embedded in the HTML: PNG, JPEG, GIF, WebP, SVG, AVIF, HEIC,
+MP4, MOV and WebM. HEIC photos only show in Safari, so you get a warning; use
+JPEG if the deck will be opened elsewhere. A long video makes a large file.
+You also get a warning for an image or include that can't be found. Addresses
+starting with `https://` stay links and need a connection.
 
 **Citations.** With a bibliography, `[@key]` is cited in Chicago author-date, or in
 the style of the `.csl` file named by `csl:` in the YAML. A bare `@name` that is

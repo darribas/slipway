@@ -91,6 +91,12 @@ To share one folder between several decks without writing `../`, put a file
 called `_quarto.yml` in it (it can be empty): decks below it then look things
 up from there. `--root <dir>` does the same for a single run.
 
+**Images and videos** are embedded in the HTML: PNG, JPEG, GIF, WebP, SVG, AVIF, HEIC,
+MP4, MOV and WebM. HEIC photos only show in Safari, so you get a warning; use
+JPEG if the deck will be opened elsewhere. A long video makes a large file.
+You also get a warning for an image or include that can't be found. Addresses
+starting with `https://` stay links and need a connection.
+
 **Citations.** With a bibliography, `[@key]` is cited in Chicago author-date, or in
 the style of the `.csl` file named by `csl:` in the YAML. A bare `@name` that is
 not in the bibliography stays as you typed it, so social-media handles are

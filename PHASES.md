@@ -1106,6 +1106,18 @@ CLI 0.3.0.
 
 Goldens unchanged. CLI 0.4.0.
 
+### Increment 47: images and videos go in after pandoc
+
+- **Why.** Images were written into the markdown as data URIs, so pandoc had to parse megabytes of base64 as text. One 3 MB photo took a render from half a second to 20–30 s and left pandoc's memory over 350 MB. Pandoc now sees the path as written; `core/src/media.ts` puts the bytes into its HTML afterwards. Three 4 MB photos now add 0.8 s in Node on a cloud machine.
+- **It replaces the regexes of increment 42** (its commit and test cases are part of this branch). In pandoc's output every reference is a plain attribute, so the cases it fixed still work, and so do the ones it listed as missing: raw-HTML `<img>`, `title-slide-attributes`, reference-style links. A code sample that shows an image is no longer altered.
+- **Remote images are never swapped** for a local file with the same name.
+- **Missing images and includes give a warning**, as does a file that can't be embedded. The PWA lists them with pandoc's messages.
+- **AVIF, HEIC, MP4, MOV and WebM are embedded.** HEIC also warns, because only Safari shows it. Videos become `blob:` URLs when the deck opens: iOS Safari has been unreliable with `data:` videos, and reveal.js splits `data-background-video` at the comma a data URI contains.
+- **Goldens re-recorded** for `demo-travelogue-showcase` and `imago-workshop`, the two decks with images. Compared with the old output, only line breaks inside tags moved: pandoc wraps short paths differently from long data URIs.
+- Not tested on an iPad: video playback and HEIC.
+
+CLI 0.5.0.
+
 ## Repo cleanup (deferred)
 
 Small tidy-ups to land at the next natural stopping point — none are blocking, all are bookkeeping. (`phase0/` removal and KaTeX inlining were cleared — see increments 25 and 22.)
