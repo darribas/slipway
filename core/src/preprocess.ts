@@ -1,5 +1,7 @@
 import YAML from "yaml";
 
+import { INCLUDE_RE } from "./references";
+
 export interface PreprocessOutput {
   qmd: string;
   bibPath: string | null;
@@ -102,7 +104,7 @@ function removeThemeFromFormatBlock(root: YAML.YAMLMap): void {
 
 function expandIncludes(qmd: string, includes: Map<string, string>): string {
   // One-pass, non-recursive (Phase 1 keeps it simple; nested includes Phase 2+).
-  return qmd.replace(/\{\{<\s*include\s+([^\s>]+)\s*>\}\}/g, (_m, path: string) => {
+  return qmd.replace(INCLUDE_RE, (_m, path: string) => {
     const basename = path.split("/").pop() ?? path;
     return includes.get(basename) ?? includes.get(path) ?? `<!-- include ${path} not found -->`;
   });

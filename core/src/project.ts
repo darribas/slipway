@@ -6,7 +6,9 @@
 
 import { extractDeclarations } from "./frontmatter";
 import { resolveDeclaredPath } from "./path-resolve";
-import type { RenderInputs } from "./types";
+import { normalize } from "./paths";
+import { fontUrls, hasComputedUrls, includePaths, mentions, parentPaths } from "./references";
+import type { RenderDiagnostic, RenderInputs } from "./types";
 
 export interface ProjectFS {
   /**
@@ -19,14 +21,19 @@ export interface ProjectFS {
   listFiles(): Promise<string[]>;
   readText(path: string): Promise<string>;
   readBytes(path: string): Promise<Uint8Array>;
+  /**
+   * Is there a file at this path? Only asked about paths that lead out of
+   * the project (`../assets/theme.scss` from a deck at its root), which
+   * listFiles() doesn't cover; when it says yes, the read calls get the same
+   * path. Leave it out where nothing exists outside the project.
+   */
+  isFile?(path: string): Promise<boolean>;
 }
 
 // Binary assets the renderer inlines as data URIs: images (rewritten into
 // the markdown) and fonts (rewritten into the compiled theme CSS).
-const BINARY_ASSET_EXTENSIONS = new Set([
-  "png", "jpg", "jpeg", "gif", "webp", "svg",
-  "woff2", "woff", "ttf", "otf",
-]);
+export const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg"]);
+export const FONT_EXTENSIONS = new Set(["woff2", "woff", "ttf", "otf"]);
 const INCLUDE_EXTENSIONS = new Set(["qmd", "md", "markdown"]);
 
 function dirOf(path: string): string {
@@ -43,6 +50,10 @@ export function relativeTo(fromDir: string, to: string): string {
   return [...Array(from.length - common).fill(".."), ...target.slice(common)].join("/");
 }
 
+function nameOf(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
 function extOf(path: string): string {
   return path.split(".").pop()?.toLowerCase() ?? "";
 }
@@ -52,56 +63,113 @@ export interface ProjectFSSync {
   listFiles(): string[];
   readText(path: string): string;
   readBytes(path: string): Uint8Array;
+  isFile?(path: string): boolean;
 }
 
-/** Which project files a deck needs — the resolution rules, with no I/O. */
-interface RenderPlan {
-  /** The deck's own project path; images may be referenced relative to it. */
-  qmdPath: string;
-  themePath: string | null;
-  bibPath: string | null;
-  /** Binary assets (images, fonts), in list order. */
-  assetPaths: string[];
-  /** {{< include >}} candidates, in list order. */
-  includePaths: string[];
+// The rules below are one generator that *asks* for file access instead of
+// performing it, so the asynchronous and synchronous entry points share every
+// line of them.
+type FileRequest =
+  | { op: "list" }
+  | { op: "isFile"; path: string }
+  | { op: "text"; path: string }
+  | { op: "bytes"; path: string };
+type Gather<T> = Generator<FileRequest, T, unknown>;
+
+function* listFiles(): Gather<string[]> {
+  return (yield { op: "list" }) as string[];
+}
+function* isFile(path: string): Gather<boolean> {
+  return (yield { op: "isFile", path }) as boolean;
+}
+function* readText(path: string): Gather<string> {
+  return (yield { op: "text", path }) as string;
+}
+function* readBytes(path: string): Gather<Uint8Array> {
+  return (yield { op: "bytes", path }) as Uint8Array;
 }
 
-function planRenderInputs(qmdPath: string, qmd: string, all: string[]): RenderPlan {
+function* gatherInputs(qmdPath: string): Gather<RenderInputs> {
+  const qmd = yield* readText(qmdPath);
+  const all = yield* listFiles();
+  const listed = new Set(all);
+  const deckDir = dirOf(qmdPath);
   const declared = extractDeclarations(qmd);
+  const diagnostics: RenderDiagnostic[] = [];
 
-  // Theme resolution. Honour the YAML's `theme:` declaration when present
-  // (with path resolution that tolerates `../` segments and basename
-  // shorthand), so a project with multiple .scss files renders predictably.
-  // Fall back to "first .scss" then "first .css" only when nothing's
-  // declared or the declared path can't be resolved.
-  let themePath: string | null = null;
-  if (declared.theme) themePath = resolveDeclaredPath(declared.theme, all);
-  if (!themePath) themePath = pickFirst(all, (p) => p.toLowerCase().endsWith(".scss"));
-  if (!themePath) themePath = pickFirst(all, (p) => p.toLowerCase().endsWith(".css"));
+  // A reference taken literally, the way Quarto and a browser would: relative
+  // to the folder of the file that makes it. This is also the only way to
+  // reach a file outside the project folder.
+  function* resolveExactly(ref: string, fromDir: string): Gather<string | null> {
+    if (ref.startsWith("/")) return null;
+    const path = normalize(fromDir ? `${fromDir}/${ref}` : ref);
+    if (listed.has(path)) return path;
+    return path.startsWith("../") && (yield* isFile(path)) ? path : null;
+  }
 
-  // Bibliography resolution follows the same pattern.
-  let bibPath: string | null = null;
-  if (declared.bib) bibPath = resolveDeclaredPath(declared.bib, all);
-  if (!bibPath) bibPath = pickFirst(all, (p) => p.toLowerCase().endsWith(".bib"));
+  // Theme and bibliography. Taken literally first, then with path resolution
+  // that tolerates `../` segments and basename shorthand; the first .scss /
+  // .css / .bib in the project only when nothing is declared or the declared
+  // path leads nowhere.
+  function* resolveDeclared(what: string, ref: string | null, fallbacks: string[]): Gather<string | null> {
+    const found = ref ? (yield* resolveExactly(ref, deckDir)) ?? resolveDeclaredPath(ref, all) : null;
+    if (found) return found;
+    let fallback: string | null = null;
+    for (const ext of fallbacks) fallback ??= all.find((p) => p.toLowerCase().endsWith(ext)) ?? null;
+    if (ref && fallbacks.some((ext) => ref.toLowerCase().endsWith(ext))) {
+      diagnostics.push({
+        severity: "warning",
+        message: `${what} "${ref}" not found; ${fallback ? `using ${fallback}` : `rendering without a ${what}`}`,
+      });
+    }
+    return fallback;
+  }
+  const themePath = yield* resolveDeclared("theme", declared.theme, [".scss", ".css"]);
+  const bibPath = yield* resolveDeclared("bibliography", declared.bib, [".bib"]);
+  const stylesheet = themePath ? yield* readText(themePath) : "";
+  const bib = bibPath ? yield* readText(bibPath) : null;
 
-  return {
-    qmdPath,
-    themePath,
-    bibPath,
-    assetPaths: all.filter((p) => BINARY_ASSET_EXTENSIONS.has(extOf(p))),
-    // Every .qmd / .md in the project except the deck itself.
-    includePaths: all.filter((p) => INCLUDE_EXTENSIONS.has(extOf(p)) && p !== qmdPath),
-  };
-}
+  // Includes are keyed by project path, path relative to the deck and
+  // basename, so `_snippet.qmd` and `includes/_snippet.qmd` both resolve.
+  // When two files share a basename the first one wins on that key.
+  const includes = new Map<string, string>();
+  const wanted = includePaths(qmd);
+  const wantedNames = new Set(wanted.map(nameOf));
+  const includeFiles = all.filter((p) => INCLUDE_EXTENSIONS.has(extOf(p)) && p !== qmdPath && wantedNames.has(nameOf(p)));
+  for (const ref of wanted) {
+    const path = yield* resolveExactly(ref, deckDir);
+    if (path && path !== qmdPath && !includeFiles.includes(path)) includeFiles.push(path);
+  }
+  for (const p of includeFiles) {
+    const text = yield* readText(p);
+    includes.set(p, text);
+    const fromDeck = relativeTo(deckDir, p);
+    if (!includes.has(fromDeck)) includes.set(fromDeck, text);
+    if (!includes.has(nameOf(p))) includes.set(nameOf(p), text);
+  }
 
-function assemble(
-  qmd: string,
-  plan: RenderPlan,
-  stylesheet: string,
-  bib: string | null,
-  assetBytes: Uint8Array[],
-  includeTexts: string[],
-): RenderInputs {
+  // Images the deck mentions, and fonts the theme does. Reading and encoding
+  // the rest of the project's assets would only cost time and memory.
+  const texts = [qmd, ...new Set(includes.values())];
+  const mentioned = mentions(texts);
+  const allFonts = hasComputedUrls(stylesheet);
+  const assetPaths: string[] = [];
+  for (const ref of new Set(texts.flatMap(parentPaths))) {
+    if (!IMAGE_EXTENSIONS.has(extOf(ref))) continue;
+    const path = yield* resolveExactly(ref, deckDir);
+    if (path && !listed.has(path)) assetPaths.push(path);
+  }
+  for (const p of all) {
+    const ext = extOf(p);
+    if (IMAGE_EXTENSIONS.has(ext) ? mentioned(nameOf(p)) : FONT_EXTENSIONS.has(ext) && (allFonts || stylesheet.includes(nameOf(p)))) {
+      assetPaths.push(p);
+    }
+  }
+  for (const url of new Set(themePath ? fontUrls(stylesheet) : [])) {
+    const path = yield* resolveExactly(url, dirOf(themePath!));
+    if (path && !listed.has(path)) assetPaths.push(path);
+  }
+
   // Each asset is reachable under three keys, set from least to most specific
   // so the precise ones win when two keys coincide:
   //   1. its basename — the forgiving lookup decks and themes have always
@@ -112,66 +180,57 @@ function assemble(
   //      demos/), so an image reference resolves exactly as a browser or
   //      `quarto render` would resolve it.
   // The same bytes back every key; the renderer encodes each file once.
+  const bytes: Uint8Array[] = [];
+  for (const p of assetPaths) bytes.push(yield* readBytes(p));
   const assets = new Map<string, Uint8Array>();
-  plan.assetPaths.forEach((p, i) => assets.set(p.split("/").pop()!, assetBytes[i]));
-  plan.assetPaths.forEach((p, i) => assets.set(p, assetBytes[i]));
-  plan.assetPaths.forEach((p, i) => assets.set(relativeTo(dirOf(plan.qmdPath), p), assetBytes[i]));
-
-  // Includes are keyed by both project path and basename so shortcode args
-  // like `_snippet.qmd` and `includes/_snippet.qmd` both resolve. When two
-  // files share a basename the first one wins on the basename key (the
-  // explicit-path key still uniquely resolves either).
-  const includes = new Map<string, string>();
-  plan.includePaths.forEach((p, i) => {
-    includes.set(p, includeTexts[i]);
-    const basename = p.split("/").pop()!;
-    if (!includes.has(basename)) includes.set(basename, includeTexts[i]);
-  });
+  assetPaths.forEach((p, i) => assets.set(nameOf(p), bytes[i]));
+  assetPaths.forEach((p, i) => assets.set(p, bytes[i]));
+  assetPaths.forEach((p, i) => assets.set(relativeTo(deckDir, p), bytes[i]));
 
   return {
     qmd,
     stylesheet,
-    stylesheetIsPrecompiled: plan.themePath?.toLowerCase().endsWith(".css") ?? false,
+    stylesheetIsPrecompiled: themePath?.toLowerCase().endsWith(".css") ?? false,
     bib,
     assets,
     includes,
+    diagnostics,
   };
 }
 
 /**
  * Resolve a deck path into the bundle of files needed for rendering: the .qmd
  * itself, the project's theme stylesheet (.scss preferred; .css accepted as
- * already-compiled), the bib, and all image/font assets. Path resolution is
- * intentionally forgiving — YAML's relative paths (`../assets/foo.png`) are
- * flattened against the project at render time.
+ * already-compiled), the bib, and the images, fonts and includes it uses.
+ * Only files the deck or its theme mentions are read.
  */
 export async function buildRenderInputs(qmdPath: string, fs: ProjectFS): Promise<RenderInputs> {
-  const qmd = await fs.readText(qmdPath);
-  const plan = planRenderInputs(qmdPath, qmd, await fs.listFiles());
-  const stylesheet = plan.themePath ? await fs.readText(plan.themePath) : "";
-  const bib = plan.bibPath ? await fs.readText(plan.bibPath) : null;
-  const assetBytes: Uint8Array[] = [];
-  for (const p of plan.assetPaths) assetBytes.push(await fs.readBytes(p));
-  const includeTexts: string[] = [];
-  for (const p of plan.includePaths) includeTexts.push(await fs.readText(p));
-  return assemble(qmd, plan, stylesheet, bib, assetBytes, includeTexts);
+  const gather = gatherInputs(qmdPath);
+  let step = gather.next();
+  while (!step.done) {
+    const want = step.value;
+    step = gather.next(
+      want.op === "list" ? await fs.listFiles()
+      : want.op === "isFile" ? (await fs.isFile?.(want.path)) ?? false
+      : want.op === "text" ? await fs.readText(want.path)
+      : await fs.readBytes(want.path),
+    );
+  }
+  return step.value;
 }
 
 /** buildRenderInputs for a synchronous file system. Same rules, same result. */
 export function buildRenderInputsSync(qmdPath: string, fs: ProjectFSSync): RenderInputs {
-  const qmd = fs.readText(qmdPath);
-  const plan = planRenderInputs(qmdPath, qmd, fs.listFiles());
-  return assemble(
-    qmd,
-    plan,
-    plan.themePath ? fs.readText(plan.themePath) : "",
-    plan.bibPath ? fs.readText(plan.bibPath) : null,
-    plan.assetPaths.map((p) => fs.readBytes(p)),
-    plan.includePaths.map((p) => fs.readText(p)),
-  );
-}
-
-function pickFirst<T>(arr: T[], pred: (v: T) => boolean): T | null {
-  for (const v of arr) if (pred(v)) return v;
-  return null;
+  const gather = gatherInputs(qmdPath);
+  let step = gather.next();
+  while (!step.done) {
+    const want = step.value;
+    step = gather.next(
+      want.op === "list" ? fs.listFiles()
+      : want.op === "isFile" ? fs.isFile?.(want.path) ?? false
+      : want.op === "text" ? fs.readText(want.path)
+      : fs.readBytes(want.path),
+    );
+  }
+  return step.value;
 }

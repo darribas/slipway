@@ -24,6 +24,8 @@
 
 import YAML from "yaml";
 
+import { INCLUDE_RE } from "./references";
+
 export interface SlideSpan {
   /** Horizontal index, as reveal.js counts it. */
   h: number;
@@ -35,7 +37,6 @@ export interface SlideSpan {
   endLine: number;
 }
 
-const INCLUDE_RE = /\{\{<\s*include\s+([^\s>]+)\s*>\}\}/g;
 const FRONTMATTER_OPEN = /^---\s*$/;
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
 const DIV_RE = /^ {0,3}:{3,}\s*(.*)$/;

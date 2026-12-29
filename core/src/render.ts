@@ -3,6 +3,7 @@ import { preprocessDeck } from "./preprocess";
 import { extractDeclarations } from "./frontmatter";
 import { injectRevealConfigOverride, injectSandboxCompat, inlineFontUrls, inlineKatexAssets, inlineRevealAssets, inlineThemeCss } from "./inline-assets";
 import { base64Encode, now } from "./host";
+import { FONT_EXTENSIONS, IMAGE_EXTENSIONS } from "./project";
 import type { PandocInstanceSync } from "./pandoc-sync.js";
 import type {
   PandocInstance,
@@ -13,8 +14,6 @@ import type {
   RenderResult,
 } from "./types";
 
-const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg"]);
-const FONT_EXTENSIONS = new Set(["woff2", "woff", "ttf", "otf"]);
 
 function mimeFor(name: string): string {
   const ext = name.split(".").pop()?.toLowerCase() ?? "";
@@ -47,7 +46,7 @@ function bytesToDataUri(bytes: Uint8Array, mime: string): string {
  */
 export function prepareRender(inputs: RenderInputs): PandocJob {
   const t0 = now();
-  const diagnostics: RenderDiagnostic[] = [];
+  const diagnostics: RenderDiagnostic[] = [...(inputs.diagnostics ?? [])];
 
   // The stylesheet may be either Sass source (compile via Dart Sass) or
   // already-compiled CSS (use as-is). Empty string means no theme in the
