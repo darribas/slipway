@@ -91,6 +91,9 @@ cli/                                   the `slipway` command (Node)
                                        pandoc.wasm next to it
   test/cli.test.ts                     in-process + built-artifact tests
   test/ashell.test.ts                  the a-Shell bundle in a node:vm page
+  test-webkit/                         separate package: the a-Shell bundle in
+                                       a real WebKit page (CI; locally with
+                                       SLIPWAY_BROWSER=chromium)
 vscode/                                the VS Code web extension
   package.json                         the extension manifest (publisher
                                        darribas; browser + main → dist/)

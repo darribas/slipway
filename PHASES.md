@@ -1052,6 +1052,19 @@ Travelogue decks set `center: false` (slides read like typed notes, top-aligned)
 - Checked in headless Chromium at 1280×720: caption and image feet coincide (with and without `width=`, and inside `## {.vcentre}`).
 - Showcase gains a fig. 5 slide (golden `demo-travelogue-showcase` re-recorded; no other golden moved); `render.test.ts` locks the markup and the flex/cap rules. Note for tests: pandoc emits a non-breaking space after "fig.", so match it with `\s`.
 
+### Increment 43: the a-Shell script is tested in WebKit
+
+`cli/test/ashell.test.ts` runs the built script in a `node:vm` context: V8, with globals the test hands it. Two bugs got past it and were only seen on the iPad (4.3b, 4.3c). `cli/test-webkit/` runs the same file in a Playwright WebKit page, one page per a-Shell window and one evaluation per `jsc` run. It checks:
+
+- the completion value is a string and nothing reaches `console` or throws in the page;
+- the 58 MB `pandoc.wasm` compiles synchronously there (Chromium refuses above 8 MB on the main thread without a flag, so this is a real difference between engines), and a second render reuses it;
+- the demo deck and the Imago showcase match core's goldens; a Sass error is printed and writes nothing;
+- the rendered file opens in WebKit, reveal.js starts and moves to the next slide.
+
+a-Shell itself is still stood in for: `jsc` calls are synchronous requests to a local server over the real file system. Device memory limits and timings are not covered.
+
+It is a separate package (like `vscode/test-web`) because it needs a browser download, with its own CI job, `ashell-webkit`. This sandbox can't download WebKit; `SLIPWAY_BROWSER=chromium npm test` runs the same tests in Chromium.
+
 ## Repo cleanup (deferred)
 
 Small tidy-ups to land at the next natural stopping point — none are blocking, all are bookkeeping. (`phase0/` removal and KaTeX inlining were cleared — see increments 25 and 22.)
