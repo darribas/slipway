@@ -136,14 +136,16 @@ things that Quarto 1 has:
 
 - `title-slide-attributes`, so no title-slide background;
 - the slide menu, speaker notes view, search and zoom;
-- finished callouts (they show, but with rough styling), section titles centred
-  vertically, and Mermaid diagrams;
+- finished callouts (they show, but with rough styling) and section titles centred
+  vertically;
 - `. . .` pauses, and videos written as images (`![](clip.mp4)`);
 - some reveal.js options, dropped without a warning: `loop`, `auto-slide`, `auto-animate`.
 
 One difference is Slipway's: Quarto's default theme loads its font, Source Sans Pro,
 from the web. Slipway leaves that out to stay offline, so without a theme that
 brings its own font you get the system's.
+
+Mermaid diagrams are written ` ```mermaid `, without braces.
 
 It is also stricter: a missing include, theme or citation style stops the render,
 paths must be exact, and a theme needs Quarto's `/*-- scss:defaults --*/` and
