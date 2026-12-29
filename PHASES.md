@@ -1176,6 +1176,13 @@ First steps of the plan in `Q2-REPORT.md`: one interface for what renders a deck
 
 CLI 0.8.0.
 
+### Increment 52: following q2's releases
+
+- **`quarto/progress/check.mjs`** answers "what does the new q2 bring?" in seconds, with the released `q2` from PyPI and nothing to build: 35 small decks, one per slide feature, each judged in a browser and compared with the record in `RESULTS.md`. q2 2.0.55 does 20 of them. Quarto 1.11 passes all 35, which is how the checks were checked: it failed five of the first draft, four because the check was wrong and one (`auto-animate: false`) because Quarto 1 ignores it too.
+- The *Quarto progress* workflow runs it every Monday on the newest release and fails when something differs from the record, so a change gets noticed.
+- **`quarto/README.md`**: how to move to a newer q2, what in our code depends on q2's internals, and which q2 changes would let us delete code. The engine workflow now uploads the engine before its tests, because on a new q2 those fail until the hashes are recorded.
+- **a-Shell**: q2 can be driven synchronously after all, by replacing `Promise` inside the bundle; the showcase decks came out identical. What is left is written down there. Not built yet.
+
 ## Repo cleanup (deferred)
 
 Small tidy-ups to land at the next natural stopping point — none are blocking, all are bookkeeping. (`phase0/` removal and KaTeX inlining were cleared — see increments 25 and 22.)

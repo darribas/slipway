@@ -9,6 +9,8 @@ on:
   push:
     paths:
       - "quarto/**"
+      - "!quarto/progress/**"
+      - "!quarto/README.md"
       - "core/src/**"
       - "core/test/**"
       - "cli/src/**"
@@ -56,6 +58,13 @@ jobs:
           npm install -g binaryen@134.0.0
           quarto/build.sh
 
+      # Before the tests: they fail on a new q2 until its hashes are recorded,
+      # and recording them needs the engine (quarto/README.md).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quarto-engine
+          path: quarto/dist
+
       - name: Render tests with the real engine
         run: npm test
         working-directory: core
@@ -69,8 +78,3 @@ jobs:
           node dist/slipway.mjs render "$RUNNER_TEMP/deck.qmd" -e quarto
           grep -q "<math" "$RUNNER_TEMP/deck.html"
         working-directory: cli
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: quarto-engine
-          path: quarto/dist

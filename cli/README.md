@@ -139,7 +139,7 @@ things that Quarto 1 has:
 - finished callouts (they show, but with rough styling) and section titles centred
   vertically;
 - `. . .` pauses, and videos written as images (`![](clip.mp4)`);
-- some reveal.js options, dropped without a warning: `loop`, `auto-slide`, `auto-animate`.
+- some reveal.js options, dropped without a warning: `loop`, `auto-slide`.
 
 One difference is Slipway's: Quarto's default theme loads its font, Source Sans Pro,
 from the web. Slipway leaves that out to stay offline, so without a theme that

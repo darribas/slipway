@@ -9,8 +9,7 @@
 # the version in Q2_VERSION, which q2 insists on) and binaryen's `wasm-opt`.
 # See .github/workflows/quarto-engine.yml for a complete setup.
 #
-# To move to a newer q2: change Q2_VERSION, run this, then re-record the
-# goldens (cd core && UPDATE_GOLDENS=1 npx vitest run test/quarto.test.ts).
+# Moving to a newer q2: see README.md.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

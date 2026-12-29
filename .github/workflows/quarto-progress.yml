@@ -1,0 +1,45 @@
+# Does a newer Quarto 2 release change what works in slides? Runs the checks in
+# quarto/progress/ on the newest release and compares with RESULTS.md there. A
+# failed run means something changed; the run's summary lists it. See
+# quarto/README.md for what to do then.
+
+name: Quarto progress
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "q2 version, e.g. 2.0.55"
+        default: latest
+  # On a pull request, check the checks: the recorded release must match its record.
+  pull_request:
+    paths:
+      - "quarto/progress/**"
+      - ".github/workflows/quarto-progress.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  quarto-progress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cli/test-webkit/package-lock.json
+
+      - name: Install Playwright and Chromium
+        run: npm ci && npx playwright install --with-deps chromium
+        working-directory: cli/test-webkit
+
+      - name: Check
+        run: node quarto/progress/check.mjs "$VERSION"
+        env:
+          VERSION: ${{ github.event_name == 'pull_request' && 'recorded' || inputs.version || 'latest' }}

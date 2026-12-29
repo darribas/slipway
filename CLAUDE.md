@@ -115,6 +115,10 @@ quarto/                                builds the experimental Quarto 2 engine
                                        ~10 min)
   bundle.mjs, entry.js, host-sass.js   its JS side: a small API over q2's own
                                        glue; Dart Sass comes from the host
+  README.md                            what to do when q2 releases; what stands
+                                       between the engine and a-Shell
+  progress/                            one check per slide feature, run on a
+                                       released q2; RESULTS.md is the record
 vscode/                                the VS Code web extension
   package.json                         the extension manifest (publisher
                                        darribas; browser + main → dist/)
@@ -132,7 +136,9 @@ vscode/                                the VS Code web extension
                                        a branch), deploy.yml (Pages),
                                        release.yml (vscode-v* / cli-v* tags)
                                        quarto-engine.yml (builds quarto/, runs
-                                       the tests that need it)
+                                       the tests that need it),
+                                       quarto-progress.yml (weekly: does the
+                                       newest q2 change what works?)
 .github/scripts/assemble-site.sh       lays out the Pages site
 ```
 
@@ -201,7 +207,7 @@ working on.
 - **The Quarto engine is Quarto's behaviour, not ours.** Don't add shims in
   `core/src/engine.ts` for what q2 lacks; report it upstream and wait. Papers
   (Typst) are meant to arrive through this engine too. Bumping `Q2_VERSION`
-  changes `core/test/goldens/quarto.json`.
+  changes `core/test/goldens/quarto.json`; follow `quarto/README.md`.
 - **The extension host has no DOM and no Node.** `vscode/` is bundled with
   esbuild `platform: "browser"` and a plugin that fails the build on any
   Node built-in import; all file I/O goes through `vscode.workspace.fs`
