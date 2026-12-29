@@ -11,11 +11,14 @@ Usage:
   slipway --help
 
 Options:
-  -o, --output <file>  Where to write the HTML (default: <deck>.html next to the deck)
-      --root <dir>     Project root: the folder searched for the theme, bibliography,
-                       images, fonts and includes. Default: the nearest ancestor of
-                       the deck containing _quarto.yml, else the current directory if
-                       the deck is under it, else the deck's folder.
+  -o, --output <file>  Where to write the HTML (default: <deck>.html next to the
+                       deck, or <deck>-print.html with --print). Must end in .html;
+                       missing folders are created.
+      --root <dir>     Project folder: where the theme, bibliography, images, fonts
+                       and includes are looked up. Default: the nearest folder above
+                       the deck containing _quarto.yml, else the deck's own folder,
+                       wherever the command is run from. Paths starting with ../ in
+                       the deck reach outside it.
       --print          Write the print variant instead (opens the browser's print
                        dialog, one slide per page — for saving as PDF)
   -v, --verbose        Also show pandoc's informational notes
@@ -59,4 +62,19 @@ export function parseRenderArgs(args: string[]): RenderArgs {
   if (positional.length > 1) throw new UsageError(`render takes one deck, got ${positional.length}`);
   out.deck = positional[0];
   return out;
+}
+
+/** The file name a render writes to when -o isn't given. */
+export function defaultOutputName(deckStem: string, print: boolean): string {
+  return `${deckStem}${print ? "-print" : ""}.html`;
+}
+
+/**
+ * Refuse an output path that could destroy something the author wrote: the
+ * deck itself, or any file that isn't HTML (`-o deck.qmd` used to replace the
+ * deck with its own render). Both paths absolute.
+ */
+export function checkOutput(target: string, deck: string, asTyped: string): void {
+  if (target === deck) throw new UsageError(`the output would overwrite the deck (${asTyped})`);
+  if (!/\.html?$/i.test(target)) throw new UsageError(`the output must be an .html file, got ${asTyped}`);
 }

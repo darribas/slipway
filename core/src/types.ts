@@ -12,18 +12,20 @@ export interface RenderInputs {
   stylesheet: string; // raw text (SCSS or CSS); empty if no theme present
   stylesheetIsPrecompiled: boolean; // true for .css, false for .scss
   bib: string | null; // raw BibTeX (may be null)
+  csl?: string | null; // raw CSL style; absent or null means pandoc's default
   /**
-   * Images and fonts the renderer inlines as data URIs. Keys are lookup
+   * Images, videos and fonts the renderer inlines as data URIs. Keys are lookup
    * names: buildRenderInputs() registers each file under its basename, its
    * project path and its path relative to the deck; a hand-built map may use
    * basenames only. Fonts are always matched by basename.
    */
   assets: Map<string, Uint8Array>;
-  // Files available for {{< include path >}} resolution. Keyed by both the
-  // project-relative path and the basename so the shortcode's argument can be
-  // either form (preprocess.ts's expandIncludes tries basename first, then
-  // path). Empty when the project has no .qmd/.md siblings to include.
+  // Files available for {{< include path >}} resolution. Keyed by project
+  // path, path relative to the deck and basename, so the shortcode's argument
+  // can be any of them. Holds the files the deck's shortcodes name.
   includes: Map<string, string>;
+  /** Messages from gathering the files (a declared theme that isn't there). */
+  diagnostics?: RenderDiagnostic[];
 }
 
 export interface RenderDiagnostic {
@@ -34,11 +36,11 @@ export interface RenderDiagnostic {
 
 export interface RenderResult {
   html: string;
-  /** Every pandoc message as plain text, whatever its severity. */
+  /** Files that couldn't be used, then every pandoc message whatever its severity, as plain text. */
   warnings: string[];
   /**
-   * Sass messages (deprecations as "info", @warn as "warning") followed by
-   * pandoc's messages with their verbosity preserved.
+   * Sass messages (deprecations as "info", @warn as "warning"), files that
+   * couldn't be used, then pandoc's messages with their verbosity preserved.
    */
   diagnostics: RenderDiagnostic[];
   stderr: string;
@@ -57,13 +59,19 @@ export interface RenderResult {
 export interface PandocJob {
   options: Record<string, unknown>;
   stdin: string;
-  /** Files pandoc must be able to read by name: theme.css, references.bib. */
+  /** Files pandoc must be able to read by name: theme.css, references.bib, style.csl. */
   files: Record<string, string | Uint8Array>;
   ctx: {
     /** Compiled theme CSS with fonts inlined ("" when the deck has no theme). */
     css: string;
     /** The deck's format.revealjs.* options, applied post-init. */
     revealOverrides: Record<string, unknown>;
+    /** The images and videos to embed once pandoc has run (RenderInputs.assets). */
+    assets: Map<string, Uint8Array>;
+    /** Whether the deck names its bibliography, rather than one having been found for it. */
+    bibDeclared: boolean;
+    /** Files the deck names that weren't found or can't be used. */
+    fileDiagnostics: RenderDiagnostic[];
     /** Messages raised before pandoc ran (Sass deprecations and @warn). */
     diagnostics: RenderDiagnostic[];
     /** Start timestamp (ms) for RenderResult.durationMs. */
@@ -80,19 +88,22 @@ export interface PandocOutput {
 
 // Minimal interface for whatever drives pandoc: each surface loads
 // pandoc.wasm its own way and hands the renderer one of these (normally the
-// result of createPandocInstance()). Input files are text or raw bytes; the
-// output maps hold host-specific values (Blobs in a browser) that the
-// renderer never reads, hence `unknown`.
+// result of createPandocInstance()). Input files are text or raw bytes.
 export interface PandocInstance {
   convert: (
     options: Record<string, unknown>,
     stdin: string | null,
     files: Record<string, string | Uint8Array>,
-  ) => Promise<{
-    stdout: string;
-    stderr: string;
-    warnings: unknown[];
-    files: Record<string, unknown>;
-    mediaFiles: Record<string, unknown>;
-  }>;
+  ) => Promise<PandocOutput>;
+}
+
+/** The blocking counterpart, from createPandocInstanceSync(). */
+export interface PandocInstanceSync {
+  convert: (
+    options: Record<string, unknown>,
+    stdin: string | null,
+    files: Record<string, string | Uint8Array>,
+  ) => PandocOutput;
+  /** How long each start-up stage took, in ms. */
+  timings: { compileMs: number; instantiateMs: number; haskellInitMs: number };
 }

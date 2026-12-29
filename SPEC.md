@@ -111,7 +111,7 @@ Full project editing — create/delete/rename `.qmd`, `.scss`, `.bib`, folders, 
 
 ## Defaults
 
-- **Citation style**: `chicago-author-date` (override via `.csl` file in project)
+- **Citation style**: `chicago-author-date` (override with `csl: file.csl` in the YAML; a `.csl` file that isn't declared is not used)
 - **Slide aspect ratio**: 16:9 (overridable per-deck via YAML)
 - **Code highlighting style**: `github`
 - **App light/dark chrome**: follows `prefers-color-scheme` (slide preview follows the deck's own theme regardless)
@@ -155,7 +155,9 @@ Dedicated "Export PDF" button. Re-renders the deck with reveal.js's `?print-pdf`
 | **`slipway` CLI** (`cli/`) | Node.js 20+ on desktop | the folder on disk | npm tarball at `https://darribas.github.io/slipway/cli/`; also on GitHub Releases |
 | **`slipway` in a-Shell** (`cli/src/ashell/`) | a-Shell on iPad / iPhone, via `jsc` | the folder on disk, through a-Shell's `jsc` file calls | `slipway-ashell.js` + `pandoc.wasm` at `https://darribas.github.io/slipway/cli/` |
 
-Each surface supplies only two things: a `ProjectFS` (list files, read text, read bytes) and a way to load `pandoc.wasm`. Everything else — resolving the theme and bibliography, Sass, preprocessing, the pandoc invocation, inlining reveal.js / KaTeX / fonts — is core.
+The project folder is the whole stored project in the PWA, the workspace folder in VS Code, and for the two `slipway` commands `--root`, else the nearest folder above the deck with a `_quarto.yml`, else the deck's own folder (never the folder the command is run from). Paths a deck writes with `../` are followed out of it where the surface has files there.
+
+Each surface supplies only two things: a `ProjectFS` (list files, read text, read bytes, optionally test for a file outside the project) and a way to load `pandoc.wasm`. Everything else — resolving the theme and bibliography, Sass, preprocessing, the pandoc invocation, inlining reveal.js / KaTeX / fonts — is core.
 
 Rules that hold across surfaces:
 

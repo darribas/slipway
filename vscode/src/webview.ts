@@ -11,7 +11,7 @@
  */
 export const WEBVIEW_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
-  "img-src data: https:; font-src data:; media-src data: https:";
+  "img-src data: https:; font-src data:; media-src data: blob: https:";
 
 export interface SlidePosition {
   h: number;

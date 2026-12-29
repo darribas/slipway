@@ -1052,6 +1052,94 @@ Travelogue decks set `center: false` (slides read like typed notes, top-aligned)
 - Checked in headless Chromium at 1280×720: caption and image feet coincide (with and without `width=`, and inside `## {.vcentre}`).
 - Showcase gains a fig. 5 slide (golden `demo-travelogue-showcase` re-recorded; no other golden moved); `render.test.ts` locks the markup and the flex/cap rules. Note for tests: pandoc emits a non-breaking space after "fig.", so match it with `\s`.
 
+### Increment 41: `new-deck.sh` in the CLI README
+
+`cli/README.md` now has a "Start a new deck" section (before "Use"): the `new-deck.sh` commands, which themes have a showcase, and how to pick up theme updates in an existing deck. Until now only `README-ashell.md` mentioned the script, though it runs on any POSIX shell. Docs only; no code or golden changes.
+
+### Increment 42: inline the images the image regex missed (#56)
+
+A real deck rendered with every PNG embedded but one. Three kinds of reference slipped past the single `![…](…)` regex in `core/src/preprocess.ts` and stayed relative links:
+
+- **Brackets in the caption** — `![fig. 1 — Openshaw [-@openshaw1994]](…)` or a `[link](…)`: the alt text was `[^\]]*`, so it stopped at the first `]`. Now one level of balanced brackets is allowed.
+- **Slide backgrounds** — `{background-image="…"}` was never rewritten. Now quoted, single-quoted and bare values are, through the same lookup.
+- **Spaces in file names** — the `<path with spaces>` destination form, and `%20`-encoded paths (tried decoded after the literal lookup).
+
+The lookup chain (as written → `../`/`assets/` stripped → under `assets/` → basename) moved into one `assetLookup()` helper shared by both rewrites. Remote URLs and unknown paths are left untouched. Four tests in `render.test.ts` ("image inlining (#56)"); no golden moved. Still not inlined, by design or for later: raw-HTML `<img src>`, and YAML-level images (`logo:`, `title-slide-attributes`).
+
+### Increment 43: the a-Shell script is tested in WebKit
+
+`cli/test/ashell.test.ts` runs the built script in a `node:vm` context: V8, with globals the test hands it. Two bugs got past it and were only seen on the iPad (4.3b, 4.3c). `cli/test-webkit/` runs the same file in a Playwright WebKit page, one page per a-Shell window and one evaluation per `jsc` run. It checks:
+
+- the completion value is a string and nothing reaches `console` or throws in the page;
+- the 58 MB `pandoc.wasm` compiles synchronously there (Chromium refuses above 8 MB on the main thread without a flag, so this is a real difference between engines), and a second render reuses it;
+- the demo deck and the Imago showcase match core's goldens; a Sass error is printed and writes nothing;
+- the rendered file opens in WebKit, reveal.js starts and moves to the next slide.
+
+a-Shell itself is still stood in for: `jsc` calls are synchronous requests to a local server over the real file system. Device memory limits and timings are not covered.
+
+It is a separate package (like `vscode/test-web`) because it needs a browser download, with its own CI job, `ashell-webkit`. This sandbox can't download WebKit; `SLIPWAY_BROWSER=chromium npm test` runs the same tests in Chromium.
+
+### Increment 44: output files that can't destroy work
+
+Both commands (a-Shell and desktop), through shared helpers in `cli/src/args.ts`:
+
+- `-o` refuses the deck itself and anything that isn't `.html`. `slipway render deck.qmd -o deck.qmd` used to replace the deck with its own render and report success.
+- `--print` writes `<deck>-print.html` by default. It used to overwrite the normal `<deck>.html`.
+- `-o` creates missing folders, and says so plainly when it can't. On a-Shell that is `jsc.makeFolder`, one level at a time. The method is described in a community guide to a-Shell and has not been run on the device; if it fails, the message is "could not create the output folder". The desktop command printed a stack trace here.
+
+### Increment 44b: `install.sh`, one command to install and update in a-Shell
+
+`cli/install.sh` (published at `/slipway/cli/install.sh`) replaces the list of `curl` lines. It downloads next to the installed files and swaps them in when complete, so a dropped connection leaves the old version working. It leaves itself behind as `~/Documents/bin/slipway-update.sh`. The site now publishes `pandoc.wasm.sha256`, and the 56 MB wasm is only fetched when that differs from the installed copy's. `sh install.sh alias` adds the `slipway` alias to `~/Documents/.profile`, once; it stays opt-in because aliases are untested on the device. `cli/test/install.test.ts` runs it under `sh` against a local folder.
+
+CLI 0.2.0. The a-Shell script keys its cached pandoc on the version, so a new version never reuses an old window's instance.
+
+### Increment 45: read only what a deck uses; project rules live in core
+
+- **One set of rules.** `core/src/paths.ts` (exported as `paths`) holds the POSIX path helpers, the ignore rule and the project-folder rule. The a-Shell adapter's `posix.ts` and most of the extension's `paths.ts` are gone. The ignore rule had drifted: the desktop command skipped hidden folders but not hidden files, so an Emacs lock link crashed it and a macOS `._theme.scss` broke the theme.
+- **Only the files in use.** `buildRenderInputs` read every image, font and markdown file in the project. It now reads images whose name appears in the deck or its includes, fonts whose name appears in the theme (all of them if the theme computes its `url()`s), and the includes the deck names. `core/src/references.ts` does the scanning and errs towards reading too much. Goldens unchanged.
+- **One implementation, sync and async.** The rules are a generator that yields the file accesses it needs; `buildRenderInputs` and `buildRenderInputsSync` only differ in how they answer.
+- `ProjectFS` gains an optional `isFile`, asked about `../` paths that lead out of the project.
+- A declared theme or `.bib` *file* that isn't there gives a warning. Which file is used instead has not changed; that, along with theme lists and named themes, is a separate discussion.
+- The test copy of the demo project now has `references.bib` and `theme.scss` under `assets/`, where the PWA seeds them.
+
+### Increment 45b: the project is the deck's folder, not the current one
+
+`slipway render gamma/deck.qmd`, run from a folder holding three talks, took that whole folder as the project: it read all three talks and used the alphabetically first theme, `alpha/`'s. The current directory no longer counts, in either command. The order is `--root`, the nearest `_quarto.yml` above the deck, the deck's own folder. `../` paths written in the deck still work, including the fonts of a theme found that way.
+
+**What can change for an existing deck:** one in a sub-folder that wrote `assets/x.png` for a file in the *parent's* `assets/` relied on being run from the parent. It now needs `../assets/x.png`, `--root`, or a `_quarto.yml` in the parent.
+
+CLI 0.3.0.
+
+### Increment 46: citations, includes and frontmatter do what they say
+
+- **`csl:` works.** It was left in the YAML for pandoc, which can't see the project's files: with a bibliography the whole render failed. The file is now found like the theme and handed over. A missing file gives a warning and the default (Chicago), and so does a *dependent* style: many journals' `.csl` files only link to another style, which pandoc would try to download.
+- **An include's path picks the file.** `{{< include b/_intro.qmd >}}` got whichever `_intro.qmd` came first, because the look-up tried the bare name before the path. Path first now, name as the fallback, in the renderer and in the editor-sync map alike.
+- **Windows line endings** (and a byte-order mark, or spaces after `---`) hid the whole frontmatter: no theme, no options. Text is normalised once on the way in.
+- **`$$` in a title** came out as `$`: the frontmatter was put back with `String.replace`, which gives `$` a meaning.
+- **`@handles`.** As soon as a `.bib` is in play pandoc turns `@darribas` into "(darribas?)". A bare `@word` that isn't in the bibliography is now put back as written. `[@word]`, `-@word` and `@word [p. 3]` can only be citations and are still flagged. The warning stays when the deck declares its bibliography (it may be a typo) and drops to a note when the `.bib` was merely found. Whether one should be picked up undeclared is for a later discussion.
+
+Goldens unchanged. CLI 0.4.0.
+
+### Increment 47: images and videos go in after pandoc
+
+- **Why.** Images were written into the markdown as data URIs, so pandoc had to parse megabytes of base64 as text. One 3 MB photo took a render from half a second to 20–30 s and left pandoc's memory over 350 MB. Pandoc now sees the path as written; `core/src/media.ts` puts the bytes into its HTML afterwards. Three 4 MB photos now add 0.8 s in Node on a cloud machine.
+- **It replaces the regexes of increment 42** (its commit and test cases are part of this branch). In pandoc's output every reference is a plain attribute, so the cases it fixed still work, and so do the ones it listed as missing: raw-HTML `<img>`, `title-slide-attributes`, reference-style links. A code sample that shows an image is no longer altered.
+- **Remote images are never swapped** for a local file with the same name.
+- **Missing images and includes give a warning**, as does a file that can't be embedded. The PWA lists them with pandoc's messages.
+- **AVIF, HEIC, MP4, MOV and WebM are embedded.** HEIC also warns, because only Safari shows it. Videos become `blob:` URLs when the deck opens: iOS Safari has been unreliable with `data:` videos, and reveal.js splits `data-background-video` at the comma a data URI contains.
+- **Goldens re-recorded** for `demo-travelogue-showcase` and `imago-workshop`, the two decks with images. Compared with the old output, only line breaks inside tags moved: pandoc wraps short paths differently from long data URIs.
+- Not tested on an iPad: video playback and HEIC.
+
+CLI 0.5.0.
+
+### Increment 48: one pandoc wrapper
+
+`core/src/pandoc.js` replaces the 400-line vendored `pandoc-core.js` and its short synchronous twin `pandoc-sync.js`. `createPandocInstance` and `createPandocInstanceSync` now differ only in how they compile the wasm; starting Haskell and running a conversion are shared. What went: Blob inputs, output files and extracted media, `query()` and the legacy `pandoc()` call, none of which Slipway used. The upstream credit and licence note stay in the file.
+
+It also fixes a bug: the vendored `convert()` paused between clearing pandoc's virtual files and running it, so overlapping renders on one instance lost each other's bibliography or theme (two of three did in the new test). A conversion now runs start to finish. The extension's render queue stays: it also keeps the *results* in order.
+
+Goldens unchanged. CLI 0.6.0.
+
 ## Repo cleanup (deferred)
 
 Small tidy-ups to land at the next natural stopping point — none are blocking, all are bookkeeping. (`phase0/` removal and KaTeX inlining were cleared — see increments 25 and 22.)
@@ -1106,7 +1194,3 @@ Relative URLs in the built HTML resolve correctly under any subpath, so the buil
 Deployed footprint since Phase 4: **~153 MB** — the PWA (~62 MB: 58 MB `pandoc.wasm` + 4 MB JS), the extension (~60 MB: its own copy of `pandoc.wasm` + 4.2 MB JS) and the CLI tarball (17.6 MB, the wasm compressed inside it). Pages limits: 100 MB/file, 1 GB/site — well under both. The a-Shell adapter (4.3) adds a third raw `pandoc.wasm` plus its 4.2 MB script under `cli/`, for **~215 MB** in all.
 
 Soft bandwidth cap is 100 GB/month. The PWA costs bandwidth once per visitor (hashed assets, then the service worker). **The extension is the new cost**: VS Code for the Web re-fetches an extension installed from a URL on every launch, and `pandoc.wasm` is 58 MB raw. If Pages serves it gzip-compressed (as it does `application/wasm` for the PWA; ~16 MB on the wire) that is roughly 6,000 launches a month; uncompressed, about 1,700. Whether the browser's HTTP cache turns repeat launches into cheap revalidations inside VS Code for the Web / Blink Code is not known yet — to be observed in the 4.7 iPad run (Blink relaunch timing with and without a warm cache). For one author this is a non-issue either way; it only matters if the extension gets many users.
-
-### Increment 41: `new-deck.sh` in the CLI README
-
-`cli/README.md` now has a "Start a new deck" section (before "Use"): the `new-deck.sh` commands, which themes have a showcase, and how to pick up theme updates in an existing deck. Until now only `README-ashell.md` mentioned the script, though it runs on any POSIX shell. Docs only; no code or golden changes.

@@ -14,7 +14,7 @@ Needs Node.js 20 or newer. There is no registry package; install the tarball
 straight from the project site:
 
 ```sh
-npm install -g https://darribas.github.io/slipway/cli/slipway-cli-0.1.0.tgz
+npm install -g https://darribas.github.io/slipway/cli/slipway-cli-0.6.0.tgz
 ```
 
 The tarball is about 16 MB (it carries `pandoc.wasm`, 56 MB unpacked) and has
@@ -52,27 +52,42 @@ into `assets/`. On iPad, see [README-ashell.md](README-ashell.md#start-a-new-dec
 ```sh
 slipway render deck.qmd                 # writes deck.html next to deck.qmd
 slipway render deck.qmd -o out.html
-slipway render slides/deck.qmd --root . # project root = current folder
-slipway render deck.qmd --print         # print variant, for "Save as PDF"
+slipway render slides/deck.qmd --root . # look things up in the current folder
+slipway render deck.qmd --print         # writes deck-print.html, for "Save as PDF"
 slipway --version
 ```
 
 From Vim: `:!slipway render %`
 
+`-o` only accepts `.html` files, so it can't overwrite a deck, and it creates
+folders that don't exist yet.
+
 ### Project root
 
-The deck's `theme:` and `bibliography:`, its images, fonts and
-`{{< include >}}` files are looked up in the *project root*:
+The deck's theme, bibliography, images, fonts and `{{< include >}}` files are
+looked up in its *project folder*:
 
 1. `--root <dir>` if given; otherwise
 2. the nearest folder above the deck that contains `_quarto.yml`; otherwise
-3. the current directory, if the deck is somewhere under it; otherwise
-4. the deck's own folder.
+3. the deck's own folder.
 
-Paths are resolved forgivingly, exactly as in the app: `theme:
-../assets/imago.scss` finds `assets/imago.scss` in the root, and a bare file
-name is enough when it is unambiguous. Hidden folders and `node_modules` are
-ignored.
+Where you run the command from makes no difference. A path that starts with
+`../` is followed out of the project folder, as in Quarto: `theme:
+../assets/imago.scss` uses that file if it exists. Otherwise paths are resolved
+forgivingly inside the project folder: a bare file name is enough when it is
+unambiguous. Hidden files and folders and `node_modules` are ignored.
+
+**Images and videos** are embedded in the HTML: PNG, JPEG, GIF, WebP, SVG, AVIF, HEIC,
+MP4, MOV and WebM. HEIC photos only show in Safari, so you get a warning; use
+JPEG if the deck will be opened elsewhere. A long video makes a large file.
+You also get a warning for an image or include that can't be found. Addresses
+starting with `https://` stay links and need a connection.
+
+**Citations.** With a bibliography, `[@key]` is cited in Chicago author-date, or in
+the style of the `.csl` file named by `csl:` in the YAML. A bare `@name` that is
+not in the bibliography stays as you typed it, so social-media handles are
+safe; an unknown `[@key]` shows as **key?**. Both give a warning when the deck
+declares a bibliography.
 
 ### Output, warnings, exit codes
 
