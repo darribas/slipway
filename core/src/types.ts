@@ -88,19 +88,22 @@ export interface PandocOutput {
 
 // Minimal interface for whatever drives pandoc: each surface loads
 // pandoc.wasm its own way and hands the renderer one of these (normally the
-// result of createPandocInstance()). Input files are text or raw bytes; the
-// output maps hold host-specific values (Blobs in a browser) that the
-// renderer never reads, hence `unknown`.
+// result of createPandocInstance()). Input files are text or raw bytes.
 export interface PandocInstance {
   convert: (
     options: Record<string, unknown>,
     stdin: string | null,
     files: Record<string, string | Uint8Array>,
-  ) => Promise<{
-    stdout: string;
-    stderr: string;
-    warnings: unknown[];
-    files: Record<string, unknown>;
-    mediaFiles: Record<string, unknown>;
-  }>;
+  ) => Promise<PandocOutput>;
+}
+
+/** The blocking counterpart, from createPandocInstanceSync(). */
+export interface PandocInstanceSync {
+  convert: (
+    options: Record<string, unknown>,
+    stdin: string | null,
+    files: Record<string, string | Uint8Array>,
+  ) => PandocOutput;
+  /** How long each start-up stage took, in ms. */
+  timings: { compileMs: number; instantiateMs: number; haskellInitMs: number };
 }

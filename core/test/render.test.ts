@@ -1081,6 +1081,19 @@ describe("frontmatter and citations", () => {
 // process (a-Shell) and by anything that wants to inspect the pandoc job
 // ---------------------------------------------------------------------------
 
+describe("overlapping renders", () => {
+  // The old wrapper paused between clearing pandoc's files and running it.
+  test("on one pandoc instance don't mix up their files", async () => {
+    const pandoc = await loadPandoc();
+    const results = await Promise.all(["Ada", "Bob", "Cid"].map(async (name) =>
+      renderDeck(pandoc, await buildRenderInputs("deck.qmd", memProjectFS({
+        "deck.qmd": "# Hi\n\n[@k]\n", "refs.bib": `@book{k, title={T}, author={${name}, X}, year={2020}}`,
+      }))),
+    ));
+    expect(results.map((r) => /\((\w+) 2020\)/.exec(r.html)?.[1])).toEqual(["Ada", "Bob", "Cid"]);
+  }, 60_000);
+});
+
 describe("prepareRender / finalizeRender", () => {
   test("the job carries the pandoc invocation renderDeck uses", async () => {
     const job = prepareRender(await loadDemoInputs());

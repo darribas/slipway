@@ -5,8 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { main } from "./cli";
 
-// pandoc-core logs anything pandoc writes to its WASI stdout/stderr through
-// console.log / console.warn. Keep our stdout clean (it only ever carries the
+// core logs anything pandoc writes to its console through console.warn. Keep our stdout clean (it only ever carries the
 // "Output created" line) by sending both to stderr.
 console.log = (...args: unknown[]) => process.stderr.write(args.join(" ") + "\n");
 console.warn = (...args: unknown[]) => process.stderr.write(args.join(" ") + "\n");
