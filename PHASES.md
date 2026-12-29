@@ -1154,6 +1154,15 @@ The README can be read from the command itself, offline and for the version inst
 
 CLI 0.7.0.
 
+### Increment 50: Imago's own font and heading colour
+
+Imago decks rendered in fallback fonts with near-black headings. The theme named Figtree and navy only through Quarto variables (`$font-family-sans-serif`, `$presentation-heading-font`, `$presentation-heading-color`), which reach the slides through Quarto's reveal template; Slipway compiles the stylesheet on its own, so they did nothing. (Body colour had the same problem and got its own rule long ago.)
+
+- The theme now sets reveal.js's `--r-main-font`, `--r-heading-font` and `--r-heading-color` from those variables. Custom properties rather than rules on `h1`–`h6`, so `.dark` slides and dark backgrounds keep their white headings.
+- `$presentation-font-size-root` (40px) is still not applied: slides stay at reveal's 42px, because changing it would reflow existing decks.
+- Golden `demo-imago-showcase` re-recorded; no other golden moved. Checked in headless Chromium.
+- Existing projects keep their copy of `imago.scss`: the app never overwrites a theme file. To get the fix, delete `assets/imago.scss` and import the new one, or paste the `:root` block into it.
+
 ## Repo cleanup (deferred)
 
 Small tidy-ups to land at the next natural stopping point — none are blocking, all are bookkeeping. (`phase0/` removal and KaTeX inlining were cleared — see increments 25 and 22.)
