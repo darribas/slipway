@@ -36,6 +36,8 @@ import type { PandocInstanceSync, ProjectFSSync } from "@slipway/core";
 import pkg from "../../package.json";
 import { UsageError, USAGE, checkOutput, defaultOutputName, parseRenderArgs } from "../args";
 import type { RenderArgs } from "../args";
+import { guide } from "../guide";
+import readme from "../../README-ashell.md";
 import { base64ToBytes } from "./base64";
 
 const { basename, dirname, extname, isIgnoredProjectPath, pathInside, resolvePath } = paths;
@@ -193,9 +195,12 @@ function main(argv: string[]): void {
       out(USAGE.trimEnd());
     } else if (command === "-V" || command === "--version") {
       out(pkg.version);
+    } else if (rest.includes("-h") || rest.includes("--help")) {
+      out(USAGE.trimEnd());
+    } else if (command === "guide") {
+      out(guide(readme, rest.join(" ")));
     } else if (command === "render") {
-      if (rest.includes("-h") || rest.includes("--help")) out(USAGE.trimEnd());
-      else render(parseRenderArgs(rest));
+      render(parseRenderArgs(rest));
     } else {
       throw new UsageError(`unknown command: ${command}`);
     }

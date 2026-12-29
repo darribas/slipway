@@ -88,6 +88,9 @@ cli/                                   the `slipway` command (Node)
   src/node-fs.ts, src/root.ts          node:fs ProjectFS, --root handling
   src/bin.ts                           executable entry
   src/args.ts                          usage text + arg parsing (shared)
+  src/guide.ts                         `slipway guide [topic]`: prints the
+                                       bundled README.md (README-ashell.md in
+                                       a-Shell), whole or by section
   src/ashell/                          the a-Shell adapter: one IIFE script
                                        for `jsc` → dist/slipway-ashell.js
   new-deck.sh                          POSIX sh: new deck folder with a

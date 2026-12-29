@@ -7,8 +7,8 @@ and the VS Code extension.
 
 This page is published at
 <https://darribas.github.io/slipway/cli/README.md>. The install below saves a
-copy next to the command, so you can read it later offline with
-`cat ~/Documents/bin/slipway-README.md`.
+copy next to the command, and `slipway guide` prints it, so you can always read
+it offline.
 
 ## Install
 
@@ -29,7 +29,7 @@ Check it:
 jsc ~/Documents/bin/slipway-ashell.js --version
 ```
 
-### Optional: a short `slipway` command
+### Optional: a short `slipway` command (alias)
 
 Run the installer as `sh install.sh alias` (or, later,
 `sh ~/Documents/bin/slipway-update.sh alias`). It adds one `alias slipway=…`
@@ -65,7 +65,9 @@ slipway render deck.qmd -o out.html
 slipway render slides/deck.qmd --root .  # look things up in the current folder
 slipway render deck.qmd --print          # writes deck-print.html, for "Save as PDF" in Safari
 slipway render deck.qmd --verbose        # also show informational notes
-slipway --help
+slipway guide                            # this guide, offline
+slipway guide images                     # only the section on images
+slipway --help                           # the options, on one screen
 ```
 
 (Without the alias, replace `slipway` with `jsc ~/Documents/bin/slipway-ashell.js`.)
@@ -78,9 +80,10 @@ folders that don't exist yet.
 Open the resulting `.html` from the Files app in Safari to present it. It
 needs no connection.
 
-### Where it looks for the theme, bibliography, images and includes
+## Project folder: where the theme and other files come from
 
-In the deck's own folder and the folders inside it. It doesn't matter which
+The theme, bibliography, images and includes are looked up in the deck's own
+folder and the folders inside it. It doesn't matter which
 folder you run `slipway` from, so `slipway render talks/may/deck.qmd` only
 looks in `talks/may`. Hidden files and `node_modules` are ignored.
 
@@ -91,13 +94,17 @@ To share one folder between several decks without writing `../`, put a file
 called `_quarto.yml` in it (it can be empty): decks below it then look things
 up from there. `--root <dir>` does the same for a single run.
 
-**Images and videos** are embedded in the HTML: PNG, JPEG, GIF, WebP, SVG, AVIF, HEIC,
+## Images and videos
+
+Images and videos are embedded in the HTML: PNG, JPEG, GIF, WebP, SVG, AVIF, HEIC,
 MP4, MOV and WebM. HEIC photos only show in Safari, so you get a warning; use
 JPEG if the deck will be opened elsewhere. A long video makes a large file.
 You also get a warning for an image or include that can't be found. Addresses
 starting with `https://` stay links and need a connection.
 
-**Citations.** With a bibliography, `[@key]` is cited in Chicago author-date, or in
+## Citations
+
+With a bibliography, `[@key]` is cited in Chicago author-date, or in
 the style of the `.csl` file named by `csl:` in the YAML. A bare `@name` that is
 not in the bibliography stays as you typed it, so social-media handles are
 safe; an unknown `[@key]` shows as **key?**. Both give a warning when the deck

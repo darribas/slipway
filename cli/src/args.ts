@@ -7,6 +7,7 @@ export const USAGE = `slipway ${pkg.version} — render Quarto-flavoured reveal.
 
 Usage:
   slipway render <deck.qmd> [-o <out.html>] [--root <dir>] [--print] [--verbose]
+  slipway guide [topic]
   slipway --version
   slipway --help
 
@@ -24,6 +25,9 @@ Options:
   -v, --verbose        Also show pandoc's informational notes
   -h, --help           Show this help
   -V, --version        Show the version
+
+Guide: 'slipway guide' prints the full guide, offline; 'slipway guide images' only
+the part about images. Also: install, new deck, theme, citations, update, …
 
 Exit codes: 0 rendered · 1 pandoc or Sass error · 2 usage error or file not found
 `;

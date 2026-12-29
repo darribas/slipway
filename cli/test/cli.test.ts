@@ -19,7 +19,9 @@ import { promisify } from "node:util";
 
 import { afterAll, describe, expect, test } from "vitest";
 
+import { USAGE } from "../src/args";
 import { EXIT_OK, EXIT_RENDER_ERROR, EXIT_USAGE, main } from "../src/cli";
+import { guide } from "../src/guide";
 import { findProjectRoot, isInside, toProjectPath } from "../src/root";
 import pkg from "../package.json";
 import { demoProject } from "../../themes/install.mjs";
@@ -35,6 +37,7 @@ const GOLDENS: Record<string, { sha256: string; bytes: number }> = JSON.parse(
 );
 const require = createRequire(import.meta.url);
 const WASM = resolve(dirname(require.resolve("pandoc-wasm")), "pandoc.wasm");
+const README = readFileSync(resolve(CLI_ROOT, "README.md"), "utf8");
 const BUNDLE = resolve(CLI_ROOT, "dist/slipway.mjs");
 
 const sha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
@@ -60,6 +63,7 @@ async function cli(argv: string[], cwd: string) {
   const code = await main(argv, {
     cwd,
     wasmPath: WASM,
+    readme: README,
     stdout: (t) => (stdout += t),
     stderr: (t) => (stderr += t),
   });
@@ -197,6 +201,43 @@ describe("warnings and exit codes", () => {
     const help = await cli(["--help"], tempDir());
     expect(help.code).toBe(EXIT_OK);
     expect(help.stdout).toContain("slipway render <deck.qmd>");
+  });
+});
+
+describe("slipway guide", () => {
+  test("prints the whole README, or the sections a topic names", async () => {
+    const dir = tempDir();
+    expect(await cli(["guide"], dir)).toEqual({ code: EXIT_OK, stdout: README, stderr: "" });
+    const { stdout } = await cli(["guide", "images"], dir);
+    expect(stdout).toMatch(/^## Images and videos\n/);
+    expect(stdout).toContain("HEIC");
+    expect(stdout).not.toContain("## Citations");
+    expect((await cli(["guide", "Image"], dir)).stdout).toBe(stdout);
+    // More than one word; a sub-section on its own; one inside its parent.
+    expect((await cli(["guide", "new", "deck"], dir)).stdout).toMatch(/^## Start a new deck\n/);
+    expect((await cli(["guide", "update"], dir)).stdout).toMatch(/^### Update or uninstall\n/);
+    const install = (await cli(["guide", "install"], dir)).stdout;
+    expect(install).toMatch(/^## Install\n/);
+    expect(install.match(/### Update/g)).toHaveLength(1);
+    expect((await cli(["guide", "--help"], dir)).stdout).toContain("Usage:");
+  });
+
+  test("an unknown topic lists the sections", async () => {
+    for (const topic of ["bogus", "??"]) {
+      const { code, stdout, stderr } = await cli(["guide", topic], tempDir());
+      expect(code).toBe(EXIT_USAGE);
+      expect(stdout).toBe("");
+      expect(stderr).toMatch(/no section on ".*"\. It has:\n  Install\n.*  Images and videos\n/s);
+    }
+  });
+
+  test("every topic --help mentions exists in both guides", () => {
+    const topics = /Also: ([^…]*), …/.exec(USAGE)![1].split(", ");
+    expect(topics).toContain("citations");
+    for (const file of ["README.md", "README-ashell.md"]) {
+      const text = readFileSync(resolve(CLI_ROOT, file), "utf8");
+      for (const topic of ["images", ...topics]) expect(guide(text, topic), `${file}: ${topic}`).toMatch(/^##/);
+    }
   });
 });
 
