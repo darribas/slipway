@@ -15,7 +15,7 @@ Needs Node.js 20 or newer. There is no registry package; install the tarball
 straight from the project site:
 
 ```sh
-npm install -g https://darribas.github.io/slipway/cli/slipway-cli-0.8.0.tgz
+npm install -g https://darribas.github.io/slipway/cli/slipway-cli-0.9.0.tgz
 ```
 
 The tarball is about 16 MB (it carries `pandoc.wasm`, 56 MB unpacked) and has
@@ -118,17 +118,18 @@ footers, tabsets, cross-references, Lua filters, `date: today` and error message
 with line numbers. The slides are what the `q2` command makes, which is not yet
 everything today's Quarto (1.x) does. Code is not run.
 
-It is not in the package, because Quarto doesn't publish the module it needs.
-Download the `quarto-engine` artifact of the latest "Quarto engine" run on
-[GitHub Actions](https://github.com/darribas/slipway/actions/workflows/quarto-engine.yml)
-(you need to be signed in), or build it with `quarto/build.sh` in a checkout.
-Then put its two files, `quarto.mjs` and `quarto.wasm` (43 MB), in a folder and
-name that folder:
+It is a separate download of 45 MB: two files in a folder of your choice, which
+`SLIPWAY_QUARTO` names (put that line in your shell's profile). The same
+commands update it.
 
 ```sh
+mkdir -p ~/slipway-quarto && cd ~/slipway-quarto
+curl -fL --remote-name-all https://github.com/darribas/slipway/releases/download/quarto-engine/quarto.{mjs,wasm}
 export SLIPWAY_QUARTO=~/slipway-quarto
 slipway render deck.qmd -e quarto
 ```
+
+In a-Shell, see [README-ashell.md](README-ashell.md#the-quarto-engine-experimental).
 
 Decks look different from the pandoc engine's, mostly because this is how Quarto
 does it (content starts top left, for instance). Quarto 2 itself still lacks a few
@@ -151,7 +152,7 @@ It is also stricter: a missing include, theme or citation style stops the render
 paths must be exact, and a theme needs Quarto's `/*-- scss:defaults --*/` and
 `/*-- scss:rules --*/` markers. The bundled themes are not adapted to it yet, so for
 example Imago's `.dark` slides are a dark box, not a dark page. It does not run
-in a-Shell or the app yet.
+in the app or the VS Code extension yet.
 
 ## a-Shell (iPad / iPhone)
 

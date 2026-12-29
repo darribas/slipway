@@ -64,6 +64,7 @@ slipway render deck.qmd                  # writes deck.html next to deck.qmd
 slipway render deck.qmd -o out.html
 slipway render slides/deck.qmd --root .  # look things up in the current folder
 slipway render deck.qmd --print          # writes deck-print.html, for "Save as PDF" in Safari
+slipway render deck.qmd -e quarto        # render with Quarto 2 (see below)
 slipway render deck.qmd --verbose        # also show informational notes
 slipway guide                            # this guide, offline
 slipway guide images                     # only the section on images
@@ -110,6 +111,27 @@ not in the bibliography stays as you typed it, so social-media handles are
 safe; an unknown `[@key]` shows as **key?**. Both give a warning when the deck
 declares a bibliography.
 
+## The Quarto engine (experimental)
+
+`-e quarto` renders the deck with [Quarto 2](https://github.com/quarto-dev/q2)
+itself instead of pandoc. It is a separate download of 45 MB, once, online:
+
+```sh
+sh ~/Documents/bin/slipway-update.sh quarto
+slipway render deck.qmd -e quarto
+```
+
+It goes into `~/Documents/bin/quarto`, and later updates include it. The result
+is one file that needs no connection, like any other. Quarto 2 can't do
+everything for slides yet: no `. . .` pauses, title-slide background, speaker notes view, menu or
+search. It is also stricter about missing files. The
+[CLI guide](https://github.com/darribas/slipway/blob/main/cli/README.md#the-quarto-engine-experimental)
+has the full list.
+
+It loads separately from pandoc, so the first render with it in a window is slow
+too. If a-Shell runs out of memory with both loaded, `jsc --reset` starts over.
+To remove it, `rm -r ~/Documents/bin/quarto`.
+
 ## Good to know
 
 - **The first render in a window is slow; the rest are fast.** The first one
@@ -147,6 +169,7 @@ slipway before this script existed, follow the install steps once.
 jsc --reset
 cd ~/Documents/bin
 rm slipway-ashell.js slipway-README.md slipway-update.sh pandoc.wasm pandoc.wasm.sha256
+rm -r quarto        # if you installed the Quarto engine
 ```
 
 If you added the alias, delete the `alias slipway=…` line from

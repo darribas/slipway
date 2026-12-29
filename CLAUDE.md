@@ -113,10 +113,12 @@ quarto/                                builds the experimental Quarto 2 engine
   Q2_VERSION, build.sh                 the pinned q2 release; clones and
                                        compiles it to dist/ (git-ignored,
                                        ~10 min)
-  bundle.mjs, entry.js, host-sass.js   its JS side: a small API over q2's own
-                                       glue; Dart Sass comes from the host
-  README.md                            what to do when q2 releases; what stands
-                                       between the engine and a-Shell
+  bundle.mjs, api.js, entry*.js        its JS side: a small API over q2's own
+                                       glue (quarto.mjs), and a synchronous
+                                       twin for a-Shell (quarto-sync.js);
+                                       Dart Sass comes from the host
+  README.md                            what to do when q2 releases; how the
+                                       a-Shell and publishing sides work
   progress/                            one check per slide feature, run on a
                                        released q2; RESULTS.md is the record
 vscode/                                the VS Code web extension
@@ -136,7 +138,8 @@ vscode/                                the VS Code web extension
                                        a branch), deploy.yml (Pages),
                                        release.yml (vscode-v* / cli-v* tags)
                                        quarto-engine.yml (builds quarto/, runs
-                                       the tests that need it),
+                                       the tests that need it, publishes it to
+                                       the `quarto-engine` release on main),
                                        quarto-progress.yml (weekly: does the
                                        newest q2 change what works?)
 .github/scripts/assemble-site.sh       lays out the Pages site

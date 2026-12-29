@@ -63,12 +63,13 @@ We use q2 where it promises nothing, so these are the places to look:
 
 | We rely on | Where |
 |---|---|
-| `render_qmd`, the `vfs_*` functions, and their JSON replies | `entry.js` |
+| `render_qmd`, the `vfs_*` functions, and their JSON replies | `api.js`, `entry.js`, `entry-sync.js` |
 | `success`, `html`, `format`, `error`, `warnings` in the reply | `core/src/engine.ts`, `QuartoInstance` in `core/src/types.ts` |
 | HTML that links generated files as `<link rel="stylesheet" href="/.quarto/…">` and `<script src="/.quarto/…"></script>` | `inlineLinkedFiles` in `core/src/engine.ts` |
+| Rendering that never really waits (no network, no timers) | `entry-sync.js`, for a-Shell |
 | Google Fonts loaded with an `@import` in the theme CSS | the same |
 | `html-math-method: mathml` as runtime metadata | `core/src/engine.ts` |
-| `__Q2_EPHEMERAL_STORAGE__` turning off the IndexedDB cache | `entry.js` |
+| `__Q2_EPHEMERAL_STORAGE__` turning off the IndexedDB cache | `api.js` |
 | `hub-client/scripts/build-wasm.js`, and the bridges in `ts-packages/wasm-js-bridge/src` | `build.sh`, `bundle.mjs` |
 
 ### Things that would let us delete code
@@ -82,28 +83,38 @@ And for papers: q2 makes PDFs through pandoc (3.13 or newer; Slipway ships 3.9)
 and Typst, neither of which is in its WASM. If that changes, `format: typst` in
 `core/src/engine.ts` is where they plug in.
 
-## a-Shell: what is in the way
+## a-Shell
 
-Nothing fundamental, as far as can be told without an iPad. Tried on v2.0.55:
+`jsc` runs a script synchronously and prints its last value, while q2's render
+returns a promise. But q2 never waits for anything real when it renders, only
+for the host's Sass and an in-memory cache. So `quarto-sync.js` is a second
+bundle of the same code in which `Promise` and `queueMicrotask` are our own
+([`sync-promise.js`](sync-promise.js)): their callbacks go into a queue that
+[`entry-sync.js`](entry-sync.js) empties on the spot, and the render is done when the
+call returns. If a future q2 does wait for something real, that shows as
+"quarto is waiting for something a synchronous render can't give it".
 
-- **Async (solvable).** `jsc` runs a script synchronously and prints its last
-  value, while q2's render returns a promise. But q2 never waits for anything
-  real when it renders. With `Promise` and `queueMicrotask` replaced, inside the
-  bundle, by versions whose callbacks run from a queue we empty ourselves, a
-  render finishes within one call: the three showcase decks gave the same HTML
-  as the normal engine, in Node. For that, bundle for an older target
-  (`es2016`, so that `async` functions use the replaced `Promise` too), start q2
-  with `initSync`, and swap `globalThis.queueMicrotask` during the call.
-- **WebAssembly features (fine on paper).** The module uses the older
-  exception handling, bulk memory and reference types, all in Safari since 15.2.
-- **Memory (looks fine).** 43 MiB after rendering the showcase decks; pandoc,
-  which already runs there, takes 101 MiB.
-- **Download (to decide).** The engine needs a lasting address (artifacts
-  expire), next to the other a-Shell files on the Pages site, and `install.sh` an option to
-  fetch it: 43 MB on top of today's 57 MB.
-- **Not tested:** WebKit, and a real device: whether the module loads there, and
-  how long a first render takes.
+`cli/src/ashell/main.ts` loads it from the `quarto` folder next to itself.
+The *Quarto engine* workflow runs the whole script in WebKit.
 
-The work left is a synchronous `quartoEngine` in core, the second bundle, the
-adapter in `cli/src/ashell/main.ts`, the download, a WebKit test, and a try on
-the iPad.
+**Try it on an iPad** before merging anything that touches this: download the
+`try-quarto-in-a-shell` artifact of the workflow run in Safari (signed in to
+GitHub), tap the zip in Files to unpack it, and in a-Shell:
+
+```sh
+pickFolder        # choose the unpacked folder
+jsc --reset
+jsc slipway-ashell.js render demo/demos/travelogue-showcase.qmd -e quarto --verbose
+```
+
+Run the last line twice: the first time loads the engine, the second reuses it.
+Then open `demo/demos/travelogue-showcase.html` from Files.
+
+## Where the engine is published
+
+On `main`, the workflow uploads a new engine to the GitHub release
+`quarto-engine`: `quarto.wasm`, `quarto.mjs`, `quarto-sync.js`, and
+`quarto.version`, by which `cli/install.sh` knows whether to download it again.
+The release always holds the current engine, so its addresses are permanent.
+The API between Slipway and these files (`api.js`, `entry.js`, `entry-sync.js`) has to
+stay compatible with released versions of the CLI.
