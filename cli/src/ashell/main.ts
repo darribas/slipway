@@ -154,6 +154,7 @@ function makeFolders(dir: string): void {
 }
 
 function render(args: RenderArgs): void {
+  if (args.engine !== "pandoc") throw new UsageError(`the ${args.engine} engine does not run in a-Shell yet`);
   const cwd = currentDirectory();
   const deck = resolvePath(cwd, args.deck, env.HOME);
   if (!jsc.isFile(deck)) throw new UsageError(`deck not found: ${args.deck}`);

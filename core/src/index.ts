@@ -3,6 +3,8 @@
 // imports: only standard JS, TextEncoder/TextDecoder and (for pandoc)
 // WebAssembly.
 
+export { pandocEngine, quartoEngine } from "./engine";
+export type { Engine } from "./engine";
 export { finalizeRender, prepareRender, renderDeck, renderDeckSync } from "./render";
 export { buildPrintVariant } from "./print";
 export { buildRenderInputs, buildRenderInputsSync, relativeTo } from "./project";
@@ -15,7 +17,7 @@ export { resolveDeclaredPath, rebaseChildPath } from "./path-resolve";
 export { preprocessDeck } from "./preprocess";
 export { slideAtIndex, slideAtLine, slideMap } from "./slide-map";
 export type { SlideSpan } from "./slide-map";
-export { compileScss } from "./sass";
+export { compileScss, sass } from "./sass";
 export {
   injectRevealConfigOverride,
   injectSandboxCompat,
@@ -32,6 +34,8 @@ export type {
   PandocJob,
   PandocOutput,
   ProjectFile,
+  QuartoInstance,
+  QuartoMessage,
   RenderDiagnostic,
   RenderInputs,
   RenderResult,

@@ -59,11 +59,15 @@ core/                                  @slipway/core — the shared renderer.
                                        path-resolve, print, host (global
                                        fallbacks), pandoc.js (starts and
                                        drives pandoc.wasm; from pandoc-wasm),
+                                       engine (pandoc or Quarto 2 behind one
+                                       interface),
                                        index.ts (public API)
   src/generated/assets.ts              git-ignored; reveal.js + KaTeX + print
                                        CSS as strings (scripts/gen-assets.mjs)
   test/render.test.ts                  end-to-end render assertions
   test/golden.test.ts, test/goldens/   byte-exact output hashes per deck
+  test/quarto.test.ts                  the Quarto engine; its real renders run
+                                       only when quarto/dist is built
   test/fixtures/imago-workshop/        secondary render fixture (test-only)
 app/                                   the PWA (Vite project)
   src/                                 TS sources
@@ -104,6 +108,13 @@ cli/                                   the `slipway` command (Node)
   test-webkit/                         separate package: the a-Shell bundle in
                                        a real WebKit page (CI; locally with
                                        SLIPWAY_BROWSER=chromium)
+quarto/                                builds the experimental Quarto 2 engine
+                                       (`slipway render -e quarto`)
+  Q2_VERSION, build.sh                 the pinned q2 release; clones and
+                                       compiles it to dist/ (git-ignored,
+                                       ~10 min)
+  bundle.mjs, entry.js, host-sass.js   its JS side: a small API over q2's own
+                                       glue; Dart Sass comes from the host
 vscode/                                the VS Code web extension
   package.json                         the extension manifest (publisher
                                        darribas; browser + main → dist/)
@@ -120,6 +131,8 @@ vscode/                                the VS Code web extension
 .github/workflows/                     ci.yml (PR gate, also dispatchable on
                                        a branch), deploy.yml (Pages),
                                        release.yml (vscode-v* / cli-v* tags)
+                                       quarto-engine.yml (builds quarto/, runs
+                                       the tests that need it)
 .github/scripts/assemble-site.sh       lays out the Pages site
 ```
 
@@ -185,6 +198,10 @@ working on.
 - **Don't import `.css` / `.scss` with `?raw` in code under test.** Vitest's
   CSS plugin wins over `?raw` and yields an empty string (this hid empty
   reveal stylesheets in the test renders until increment 4.0a).
+- **The Quarto engine is Quarto's behaviour, not ours.** Don't add shims in
+  `core/src/engine.ts` for what q2 lacks; report it upstream and wait. Papers
+  (Typst) are meant to arrive through this engine too. Bumping `Q2_VERSION`
+  changes `core/test/goldens/quarto.json`.
 - **The extension host has no DOM and no Node.** `vscode/` is bundled with
   esbuild `platform: "browser"` and a plugin that fails the build on any
   Node built-in import; all file I/O goes through `vscode.workspace.fs`

@@ -24,6 +24,7 @@ import {
   revealThemeWhiteCss as themeWhiteCss,
   revealZoomJs as zoomJs,
 } from "./generated/assets";
+import { base64Encode } from "./host";
 
 type AssetKind = "css" | "js";
 interface Asset {
@@ -104,6 +105,28 @@ export function inlineThemeCss(html: string, css: string): string {
   return html.replace(re, () =>
     `<style data-from="theme.css">\n${css}\n</style>`,
   );
+}
+
+const FONT_TYPES: Record<string, string> = {
+  woff2: "font/woff2",
+  woff: "font/woff",
+  ttf: "font/ttf",
+  otf: "font/otf",
+};
+
+/**
+ * The fonts among a deck's assets as data URIs, by file name. They must be
+ * data URIs because the deck renders in a null-origin sandboxed iframe where
+ * relative URLs don't resolve. The CSS names them by basename, so only
+ * basename keys matter.
+ */
+export function fontUris(assets: Map<string, Uint8Array>): Map<string, string> {
+  const uris = new Map<string, string>();
+  for (const [name, bytes] of assets) {
+    const type = FONT_TYPES[name.split(".").pop()!.toLowerCase()];
+    if (type && !name.includes("/")) uris.set(name, `data:${type};base64,${base64Encode(bytes)}`);
+  }
+  return uris;
 }
 
 /**

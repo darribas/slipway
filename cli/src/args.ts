@@ -6,7 +6,7 @@ import pkg from "../package.json";
 export const USAGE = `slipway ${pkg.version} — render Quarto-flavoured reveal.js decks, fully offline
 
 Usage:
-  slipway render <deck.qmd> [-o <out.html>] [--root <dir>] [--print] [--verbose]
+  slipway render <deck.qmd> [-o <out.html>] [-e <engine>] [--root <dir>] [--print] [--verbose]
   slipway guide [topic]
   slipway --version
   slipway --help
@@ -15,6 +15,8 @@ Options:
   -o, --output <file>  Where to write the HTML (default: <deck>.html next to the
                        deck, or <deck>-print.html with --print). Must end in .html;
                        missing folders are created.
+  -e, --engine <name>  What renders the deck: pandoc (the default) or quarto, which is
+                       Quarto 2 (experimental, a separate download; see the guide)
       --root <dir>     Project folder: where the theme, bibliography, images, fonts
                        and includes are looked up. Default: the nearest folder above
                        the deck containing _quarto.yml, else the deck's own folder,
@@ -29,7 +31,7 @@ Options:
 Guide: 'slipway guide' prints the full guide, offline; 'slipway guide images' only
 the part about images. Also: install, new deck, theme, citations, update, …
 
-Exit codes: 0 rendered · 1 pandoc or Sass error · 2 usage error or file not found
+Exit codes: 0 rendered · 1 render error · 2 usage error or file not found
 `;
 
 export class UsageError extends Error {}
@@ -37,13 +39,20 @@ export class UsageError extends Error {}
 export interface RenderArgs {
   deck: string;
   output?: string;
+  engine: "pandoc" | "quarto";
   root?: string;
   print: boolean;
   verbose: boolean;
 }
 
+function engineName(name: string): RenderArgs["engine"] {
+  if (name === "pandoc" || name === "quarto") return name;
+  if (name === "q2") return "quarto";
+  throw new UsageError(`unknown engine: ${name} (pandoc or quarto)`);
+}
+
 export function parseRenderArgs(args: string[]): RenderArgs {
-  const out: RenderArgs = { deck: "", print: false, verbose: false };
+  const out: RenderArgs = { deck: "", engine: "pandoc", print: false, verbose: false };
   const positional: string[] = [];
   const value = (flag: string, i: number): string => {
     const v = args[i];
@@ -54,6 +63,8 @@ export function parseRenderArgs(args: string[]): RenderArgs {
     const arg = args[i];
     if (arg === "-o" || arg === "--output") out.output = value(arg, ++i);
     else if (arg.startsWith("--output=")) out.output = arg.slice("--output=".length);
+    else if (arg === "-e" || arg === "--engine") out.engine = engineName(value(arg, ++i));
+    else if (arg.startsWith("--engine=")) out.engine = engineName(arg.slice("--engine=".length));
     else if (arg === "--root") out.root = value(arg, ++i);
     else if (arg.startsWith("--root=")) out.root = arg.slice("--root=".length);
     else if (arg === "--print") out.print = true;

@@ -161,7 +161,8 @@ Each surface supplies only two things: a `ProjectFS` (list files, read text, rea
 
 Rules that hold across surfaces:
 
-- **Same scope everywhere.** No code execution, no Lua filters, no cross-references on any surface. A feature is added to core or not at all.
+- **Two engines, one default.** Pandoc plus Slipway's Quarto-like preprocessing is what every surface renders with. Quarto 2 (`q2`, as WASM) is a second, experimental engine behind the same interface (`core/src/engine.ts`), so far only in the CLI (`-e quarto`). Slipway does not work around what q2 lacks: gaps are q2's to close. Papers (Typst) are out of scope for now; if they come, they come through this engine, not a path of our own.
+- **Same scope everywhere.** No code execution, no Lua filters, no cross-references on any surface (with the default engine). A feature is added to core or not at all.
 - **Render stays explicit.** The PWA renders on `Cmd+R`; the CLI when invoked; the extension on save by default (`slipway.renderOn`), never silently on idle unless the user opts into `"type"`.
 - **Offline.** The PWA works offline once installed. The CLI is fully offline, on desktop and in a-Shell (after its one-time download). The extension works offline *once activated* — VS Code for the Web itself loads from the network on each launch, so the extension loads everything it needs, including `pandoc.wasm`, at activation and nothing lazily afterwards.
 - **PDF** remains the PWA's Safari print flow; the CLI (`--print`) and the extension (Export Print HTML) can write the print-variant HTML to open in a browser.

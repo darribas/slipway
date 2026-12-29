@@ -2,6 +2,9 @@ import * as sass from "sass";
 
 import type { RenderDiagnostic } from "./types";
 
+/** Dart Sass itself, for createQuartoInstance(): Quarto compiles themes with the host's copy. */
+export { sass };
+
 /**
  * Compile SCSS to CSS. Sass's own messages are captured rather than printed
  * (its default logger writes straight to stderr / the console, which is

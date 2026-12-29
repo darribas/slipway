@@ -6,7 +6,8 @@ HTML file**, fully offline. It is the same renderer as the
 byte-identical HTML in both.
 
 No code execution, no Lua filters, no cross-references — document authoring
-only, same scope as the app.
+only, same scope as the app. (An experimental [Quarto 2 engine](#the-quarto-engine-experimental)
+can render the deck instead.)
 
 ## Install
 
@@ -14,7 +15,7 @@ Needs Node.js 20 or newer. There is no registry package; install the tarball
 straight from the project site:
 
 ```sh
-npm install -g https://darribas.github.io/slipway/cli/slipway-cli-0.7.0.tgz
+npm install -g https://darribas.github.io/slipway/cli/slipway-cli-0.8.0.tgz
 ```
 
 The tarball is about 16 MB (it carries `pandoc.wasm`, 56 MB unpacked) and has
@@ -58,6 +59,7 @@ slipway render deck.qmd                 # writes deck.html next to deck.qmd
 slipway render deck.qmd -o out.html
 slipway render slides/deck.qmd --root . # look things up in the current folder
 slipway render deck.qmd --print         # writes deck-print.html, for "Save as PDF"
+slipway render deck.qmd -e quarto       # render with Quarto 2 (see below)
 slipway guide                           # this guide, offline
 slipway guide images                    # only the section on images
 slipway --version
@@ -104,8 +106,41 @@ declares a bibliography.
 - stdout carries one line, `Output created: <path>`.
 - Warnings (a missing citation, deprecated Sass) go to stderr; add
   `--verbose` to also see pandoc's informational notes.
-- Exit code `0` rendered, `1` pandoc or Sass error (nothing is written),
+- Exit code `0` rendered, `1` the deck could not be rendered (nothing is written),
   `2` usage error or file not found.
+
+## The Quarto engine (experimental)
+
+`-e quarto` renders the deck with [Quarto 2](https://github.com/quarto-dev/q2)
+itself instead of pandoc plus Slipway's imitation of Quarto. The result is still
+one self-contained file, rendered offline. You get Quarto's own theming,
+callouts, footers, `date: today` and error messages with line numbers.
+
+It is not in the package, because Quarto doesn't publish the module it needs.
+Download the `quarto-engine` artifact of the latest "Quarto engine" run on
+[GitHub Actions](https://github.com/darribas/slipway/actions/workflows/quarto-engine.yml)
+(you need to be signed in), or build it with `quarto/build.sh` in a checkout.
+Then put its two files, `quarto.mjs` and `quarto.wasm` (43 MB), in a folder and
+name that folder:
+
+```sh
+export SLIPWAY_QUARTO=~/slipway-quarto
+slipway render deck.qmd -e quarto
+```
+
+Decks look different from the pandoc engine's, mostly because this is how Quarto
+does it (content starts top left, for instance). Quarto 2 itself still lacks a few things:
+
+- `title-slide-attributes`, so no title-slide background;
+- speaker notes view, search and zoom;
+- `. . .` pauses, and videos written as images (`![](clip.mp4)`);
+- some reveal.js options, dropped without a warning: `loop`, `auto-slide`, `auto-animate`.
+
+It is also stricter: a missing include, theme or citation style stops the render,
+paths must be exact, and a theme needs Quarto's `/*-- scss:defaults --*/` and
+`/*-- scss:rules --*/` markers. The bundled themes are not adapted to it yet, so for
+example Imago's `.dark` slides are a dark box, not a dark page. It does not run
+in a-Shell or the app yet.
 
 ## a-Shell (iPad / iPhone)
 

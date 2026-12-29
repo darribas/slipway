@@ -1,0 +1,18 @@
+{
+  "demos/slide.qmd": {
+    "sha256": "cae0f4fee5cceff1b472914a9ecc06c0e44c5b6021c7f175bc82fd4ac5c8712b",
+    "bytes": 252618
+  },
+  "demos/imago-showcase.qmd": {
+    "sha256": "e96383561eb4f0aa19b64d1b72347519320023e3485f6e8e51bfd49b11674a6d",
+    "bytes": 332046
+  },
+  "demos/travelogue-showcase.qmd": {
+    "sha256": "7b06fa2abb2fd0f49b7ac9c0f63814ab4194626b6190858d32fb31e92181531f",
+    "bytes": 737931
+  },
+  "journal.qmd": {
+    "sha256": "9be348b64d760fb5b554de889923dc7fd4ac5842631a5f34425b3380c86c9f6a",
+    "bytes": 475035
+  }
+}

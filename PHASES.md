@@ -1163,6 +1163,19 @@ Imago decks rendered in fallback fonts with near-black headings. The theme named
 - Golden `demo-imago-showcase` re-recorded; no other golden moved. Checked in headless Chromium.
 - Existing projects keep their copy of `imago.scss`: the app never overwrites a theme file. To get the fix, delete `assets/imago.scss` and import the new one, or paste the `:root` block into it.
 
+### Increment 51: a second engine, Quarto 2 (`-e quarto`)
+
+First steps of the plan in `Q2-REPORT.md`: one interface for what renders a deck, and Quarto 2 behind it, in the CLI.
+
+- **`core/src/engine.ts`**: an `Engine` takes the deck's path and the project's files (`ProjectFS`), not `RenderInputs`, which is one renderer's idea of its inputs. `pandocEngine` is the existing pipeline unchanged (no golden moved); the CLI now renders through it. The app, the extension and a-Shell still call `renderDeck` directly.
+- **`quartoEngine`** gives q2 the project's source files, asks for MathML (its default math is a CDN script), and puts what its HTML links to into the document: q2's stylesheets and scripts, the theme's fonts, images and videos, with the code the pandoc engine already uses. That is all. q2's own gaps (title-slide attributes, speaker view, `. . .`) are not worked around: those would be bespoke code for things q2 will do.
+- **`quarto/`** builds the engine from a pinned q2 release (v2.0.55), because q2 publishes its WASM nowhere: `quarto.wasm` (43 MB) and `quarto.mjs` (25 kB). Dart Sass is passed in by the host, so it isn't shipped twice. The *Quarto engine* workflow builds it (cached), runs the real renders against `goldens/quarto.json`, and keeps the two files as an artifact. Not published, not in the npm tarball.
+- **Room for papers.** Typst through q2 needs pandoc 3.13+ and the Typst compiler besides, so it isn't in this step; a `format: typst` file is recognised and refused with a clear message. The engine interface sees the whole project and the format q2 reports, so that is where papers would plug in.
+- Checked in headless Chromium: the three showcase decks make no network requests, run in a null-origin sandboxed iframe, and `--print` gives one slide per page.
+- Next: adapt the three themes so they look right under both engines; then the iPad check that decides whether this goes any further (`Q2-REPORT.md`).
+
+CLI 0.8.0.
+
 ## Repo cleanup (deferred)
 
 Small tidy-ups to land at the next natural stopping point — none are blocking, all are bookkeeping. (`phase0/` removal and KaTeX inlining were cleared — see increments 25 and 22.)

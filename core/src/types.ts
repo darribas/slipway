@@ -107,3 +107,35 @@ export interface PandocInstanceSync {
   /** How long each start-up stage took, in ms. */
   timings: { compileMs: number; instantiateMs: number; haskellInitMs: number };
 }
+
+/** A message from Quarto 2, as it reports them in JSON. */
+export interface QuartoMessage {
+  kind: string;
+  title: string;
+  problem?: string;
+  hints?: string[];
+  start_line?: number;
+}
+
+/**
+ * A running Quarto 2, from createQuartoInstance() (quarto/entry.js). It works
+ * on an in-memory file system with absolute paths, where it also leaves the
+ * stylesheets and scripts its HTML links to. One render at a time.
+ */
+export interface QuartoInstance {
+  /** Empty the file system. */
+  clear(): void;
+  write(path: string, data: string | Uint8Array): void;
+  /** A text file's content, or null when there is none. */
+  read(path: string): string | null;
+  /** YAML that takes precedence over the project's and the deck's own metadata. */
+  setMetadata(yaml: string): void;
+  render(path: string): Promise<{
+    success: boolean;
+    html?: string;
+    /** The format the document asked for, e.g. "revealjs" or "typst". */
+    format?: string;
+    error?: string;
+    warnings?: QuartoMessage[];
+  }>;
+}

@@ -3,6 +3,12 @@
 29 December 2026. Tested with q2 2.0.55 (native, from PyPI) and a WASM build of
 q2 `main` at `8f5fa16`, against Slipway `0655185`.
 
+**Status, end of December 2026:** steps 1 and 2 of the plan are done
+(`slipway render -e quarto`, increment 51), and Imago is fixed on pandoc. Existing
+decks may be adapted in time. `try.quarto.org` is not live yet. Papers in Typst are
+wanted eventually, through q2 only. They need pandoc 3.13 as well, so "drop pandoc"
+below would then no longer hold.
+
 ## Verdict
 
 **Yes, it is now possible, and I recommend doing it in stages: add q2 as a second
