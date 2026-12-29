@@ -1096,6 +1096,16 @@ CLI 0.2.0. The a-Shell script keys its cached pandoc on the version, so a new ve
 
 CLI 0.3.0.
 
+### Increment 46: citations, includes and frontmatter do what they say
+
+- **`csl:` works.** It was left in the YAML for pandoc, which can't see the project's files: with a bibliography the whole render failed. The file is now found like the theme and handed over. A missing file gives a warning and the default (Chicago), and so does a *dependent* style: many journals' `.csl` files only link to another style, which pandoc would try to download.
+- **An include's path picks the file.** `{{< include b/_intro.qmd >}}` got whichever `_intro.qmd` came first, because the look-up tried the bare name before the path. Path first now, name as the fallback, in the renderer and in the editor-sync map alike.
+- **Windows line endings** (and a byte-order mark, or spaces after `---`) hid the whole frontmatter: no theme, no options. Text is normalised once on the way in.
+- **`$$` in a title** came out as `$`: the frontmatter was put back with `String.replace`, which gives `$` a meaning.
+- **`@handles`.** As soon as a `.bib` is in play pandoc turns `@darribas` into "(darribas?)". A bare `@word` that isn't in the bibliography is now put back as written. `[@word]`, `-@word` and `@word [p. 3]` can only be citations and are still flagged. The warning stays when the deck declares its bibliography (it may be a typo) and drops to a note when the `.bib` was merely found. Whether one should be picked up undeclared is for a later discussion.
+
+Goldens unchanged. CLI 0.4.0.
+
 ## Repo cleanup (deferred)
 
 Small tidy-ups to land at the next natural stopping point — none are blocking, all are bookkeeping. (`phase0/` removal and KaTeX inlining were cleared — see increments 25 and 22.)

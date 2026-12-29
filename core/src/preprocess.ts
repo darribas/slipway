@@ -1,6 +1,7 @@
 import YAML from "yaml";
 
-import { INCLUDE_RE } from "./references";
+import { normalizeSource, splitFrontmatter } from "./frontmatter";
+import { INCLUDE_RE, findInclude } from "./references";
 
 export interface PreprocessOutput {
   qmd: string;
@@ -8,14 +9,14 @@ export interface PreprocessOutput {
   themePath: string | null;
 }
 
-// Strips directives we re-supply as pandoc options (theme, bibliography), expands
+// Strips directives we re-supply as pandoc options (theme, bibliography, csl), expands
 // {{< include >}} shortcodes against a provided file map, and inlines asset
 // references as data URIs so the sandboxed iframe can render local images
 // without --embed-resources (which fails for remote URLs under WASI).
 export function preprocessDeck(
   qmd: string,
   options: {
-    /** Map of basename → file contents for {{< include >}} resolution. */
+    /** Path and basename → file contents for {{< include >}} resolution. */
     includes?: Map<string, string>;
     /** Map of asset basename → data URI for image-ref rewriting. */
     assetUris?: Map<string, string>;
@@ -26,14 +27,15 @@ export function preprocessDeck(
 
   // 1. Expand {{< include >}} shortcodes (Phase 0 noted these but didn't resolve;
   //    now that we have OPFS-backed sibling files, do the substitution).
-  qmd = expandIncludes(qmd, options.includes ?? new Map());
+  qmd = expandIncludes(normalizeSource(qmd), options.includes ?? new Map());
 
   // 2. Parse + rewrite YAML frontmatter using a real parser (Phase 0 used regex,
   //    which mangled the `format: revealjs:` block).
-  const fmMatch = qmd.match(/^---\n([\s\S]*?)\n---\n/);
-  if (fmMatch) {
+  const fm = splitFrontmatter(qmd);
+  if (fm) {
+    let yamlText: string;
     try {
-      const yaml = YAML.parseDocument(fmMatch[1]);
+      const yaml = YAML.parseDocument(fm.yaml);
       const root = yaml.contents as YAML.YAMLMap | null;
       if (root && YAML.isMap(root)) {
         const themeNode = findThemeInFormatBlock(root);
@@ -45,15 +47,17 @@ export function preprocessDeck(
         // to load <revealjs-url>/dist/theme/../assets/imago.scss.css.
         removeThemeFromFormatBlock(root);
         root.delete("bibliography");
+        root.delete("csl");
       }
-      qmd = qmd.replace(fmMatch[0], `---\n${yaml.toString().trimEnd()}\n---\n`);
+      yamlText = yaml.toString().trimEnd();
     } catch {
       // Fall back to regex stripping if YAML is malformed — the user can still
       // render and see the parse error from pandoc.
-      let yamlText = fmMatch[1].replace(/^\s*theme:.*\n?/gm, "");
-      yamlText = yamlText.replace(/^\s*bibliography:.*\n?/gm, "");
-      qmd = qmd.replace(fmMatch[0], `---\n${yamlText.trim()}\n---\n`);
+      yamlText = fm.yaml.replace(/^\s*(?:theme|bibliography|csl):.*\n?/gm, "").trim();
     }
+    // Put together by hand: String.replace() would read `$$` or `$&` in a
+    // title as one of its own patterns.
+    qmd = `---\n${yamlText}\n---\n${fm.body}`;
   }
 
   // 3. Rewrite image references to data URIs for any asset we've inlined.
@@ -111,8 +115,8 @@ function removeThemeFromFormatBlock(root: YAML.YAMLMap): void {
 function expandIncludes(qmd: string, includes: Map<string, string>): string {
   // One-pass, non-recursive (Phase 1 keeps it simple; nested includes Phase 2+).
   return qmd.replace(INCLUDE_RE, (_m, path: string) => {
-    const basename = path.split("/").pop() ?? path;
-    return includes.get(basename) ?? includes.get(path) ?? `<!-- include ${path} not found -->`;
+    const text = findInclude(includes, path);
+    return text === undefined ? `<!-- include ${path} not found -->` : normalizeSource(text);
   });
 }
 

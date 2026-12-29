@@ -91,6 +91,12 @@ To share one folder between several decks without writing `../`, put a file
 called `_quarto.yml` in it (it can be empty): decks below it then look things
 up from there. `--root <dir>` does the same for a single run.
 
+**Citations.** With a bibliography, `[@key]` is cited in Chicago author-date, or in
+the style of the `.csl` file named by `csl:` in the YAML. A bare `@name` that is
+not in the bibliography stays as you typed it, so social-media handles are
+safe; an unknown `[@key]` shows as **key?**. Both give a warning when the deck
+declares a bibliography.
+
 ## Good to know
 
 - **The first render in a window is slow; the rest are fast.** The first one

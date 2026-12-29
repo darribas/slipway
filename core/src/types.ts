@@ -12,6 +12,7 @@ export interface RenderInputs {
   stylesheet: string; // raw text (SCSS or CSS); empty if no theme present
   stylesheetIsPrecompiled: boolean; // true for .css, false for .scss
   bib: string | null; // raw BibTeX (may be null)
+  csl?: string | null; // raw CSL style; absent or null means pandoc's default
   /**
    * Images and fonts the renderer inlines as data URIs. Keys are lookup
    * names: buildRenderInputs() registers each file under its basename, its
@@ -58,13 +59,15 @@ export interface RenderResult {
 export interface PandocJob {
   options: Record<string, unknown>;
   stdin: string;
-  /** Files pandoc must be able to read by name: theme.css, references.bib. */
+  /** Files pandoc must be able to read by name: theme.css, references.bib, style.csl. */
   files: Record<string, string | Uint8Array>;
   ctx: {
     /** Compiled theme CSS with fonts inlined ("" when the deck has no theme). */
     css: string;
     /** The deck's format.revealjs.* options, applied post-init. */
     revealOverrides: Record<string, unknown>;
+    /** Whether the deck names its bibliography, rather than one having been found for it. */
+    bibDeclared: boolean;
     /** Messages raised before pandoc ran (Sass deprecations and @warn). */
     diagnostics: RenderDiagnostic[];
     /** Start timestamp (ms) for RenderResult.durationMs. */

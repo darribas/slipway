@@ -111,7 +111,7 @@ Full project editing — create/delete/rename `.qmd`, `.scss`, `.bib`, folders, 
 
 ## Defaults
 
-- **Citation style**: `chicago-author-date` (override via `.csl` file in project)
+- **Citation style**: `chicago-author-date` (override with `csl: file.csl` in the YAML; a `.csl` file that isn't declared is not used)
 - **Slide aspect ratio**: 16:9 (overridable per-deck via YAML)
 - **Code highlighting style**: `github`
 - **App light/dark chrome**: follows `prefers-color-scheme` (slide preview follows the deck's own theme regardless)

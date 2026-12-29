@@ -13,9 +13,22 @@
 
 import YAML from "yaml";
 
+/** Line endings to `\n`, no byte-order mark. Everything below assumes both. */
+export function normalizeSource(text: string): string {
+  return text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+}
+
+/** Split a normalised .qmd into its YAML frontmatter and the rest, or null when it has none. */
+export function splitFrontmatter(qmd: string): { yaml: string; body: string } | null {
+  const m = qmd.match(/^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/);
+  return m ? { yaml: m[1], body: qmd.slice(m[0].length) } : null;
+}
+
 export interface Declarations {
   theme: string | null;
   bib: string | null;
+  /** Citation style file (`csl:`). */
+  csl: string | null;
   /**
    * Every key under `format.revealjs.*` (excluding `theme:`, which is handled
    * separately above), with kebab-case keys converted to camelCase so they
@@ -29,11 +42,11 @@ export interface Declarations {
 }
 
 export function extractDeclarations(qmd: string): Declarations {
-  const empty: Declarations = { theme: null, bib: null, revealjsOptions: {} };
-  const fm = qmd.match(/^---\n([\s\S]*?)\n---\n/);
+  const empty: Declarations = { theme: null, bib: null, csl: null, revealjsOptions: {} };
+  const fm = splitFrontmatter(normalizeSource(qmd));
   if (!fm) return empty;
   try {
-    const parsed = YAML.parse(fm[1]);
+    const parsed = YAML.parse(fm.yaml);
     if (!parsed || typeof parsed !== "object") return empty;
     const root = parsed as Record<string, unknown>;
     const formatRevealjs = (root.format as Record<string, unknown> | undefined)?.revealjs as
@@ -42,6 +55,7 @@ export function extractDeclarations(qmd: string): Declarations {
     return {
       theme: stringOrNull(root.theme ?? formatRevealjs?.theme),
       bib: stringOrNull(root.bibliography),
+      csl: stringOrNull(root.csl),
       revealjsOptions: extractRevealjsOptions(formatRevealjs),
     };
   } catch {
