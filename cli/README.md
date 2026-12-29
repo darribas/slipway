@@ -114,7 +114,9 @@ declares a bibliography.
 `-e quarto` renders the deck with [Quarto 2](https://github.com/quarto-dev/q2)
 itself instead of pandoc plus Slipway's imitation of Quarto. The result is still
 one self-contained file, rendered offline. You get Quarto's own theming,
-callouts, footers, `date: today` and error messages with line numbers.
+footers, tabsets, cross-references, Lua filters, `date: today` and error messages
+with line numbers. The slides are what the `q2` command makes, which is not yet
+everything today's Quarto (1.x) does. Code is not run.
 
 It is not in the package, because Quarto doesn't publish the module it needs.
 Download the `quarto-engine` artifact of the latest "Quarto engine" run on
@@ -129,12 +131,19 @@ slipway render deck.qmd -e quarto
 ```
 
 Decks look different from the pandoc engine's, mostly because this is how Quarto
-does it (content starts top left, for instance). Quarto 2 itself still lacks a few things:
+does it (content starts top left, for instance). Quarto 2 itself still lacks a few
+things that Quarto 1 has:
 
 - `title-slide-attributes`, so no title-slide background;
-- speaker notes view, search and zoom;
+- the slide menu, speaker notes view, search and zoom;
+- finished callouts (they show, but with rough styling), section titles centred
+  vertically, and Mermaid diagrams;
 - `. . .` pauses, and videos written as images (`![](clip.mp4)`);
 - some reveal.js options, dropped without a warning: `loop`, `auto-slide`, `auto-animate`.
+
+One difference is Slipway's: Quarto's default theme loads its font, Source Sans Pro,
+from the web. Slipway leaves that out to stay offline, so without a theme that
+brings its own font you get the system's.
 
 It is also stricter: a missing include, theme or citation style stops the render,
 paths must be exact, and a theme needs Quarto's `/*-- scss:defaults --*/` and
