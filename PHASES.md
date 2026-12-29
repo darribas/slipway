@@ -1144,6 +1144,16 @@ Goldens unchanged. CLI 0.6.0.
 
 Increment 45's scan for `../` paths used a regex lookbehind, which Safari has only had since iPadOS 16.4: on an older system every render in 0.6.0 would stop with an error. esbuild can't translate it and only delays the failure to run time, and CI's WebKit is current, so nothing caught it. Rewritten without one; a test now rejects lookbehinds in `core/src` and `cli/src`. (The yaml package has some, with a fallback.)
 
+### Increment 49: `slipway guide`
+
+The README can be read from the command itself, offline and for the version installed: `slipway guide` prints all of it, `slipway guide images` only the matching section. `--help` stays one screen and points there.
+
+- The text is `cli/README.md` on a desktop and `cli/README-ashell.md` in a-Shell, bundled as text by esbuild, so there is no second copy to maintain. It adds about 5 KB.
+- A topic matches the start of any word in a heading. An unknown one lists the sections. A test checks that every topic `--help` names exists in both READMEs.
+- Images, citations and the project folder became sections of their own in both READMEs; in the a-Shell one, `guide` replaces the `cat ~/Documents/bin/…` hint (the installer still saves the file).
+
+CLI 0.7.0.
+
 ## Repo cleanup (deferred)
 
 Small tidy-ups to land at the next natural stopping point — none are blocking, all are bookkeeping. (`phase0/` removal and KaTeX inlining were cleared — see increments 25 and 22.)

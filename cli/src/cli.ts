@@ -17,6 +17,7 @@ import {
 import pkg from "../package.json";
 import { UsageError, USAGE, checkOutput, defaultOutputName, parseRenderArgs } from "./args";
 import type { RenderArgs } from "./args";
+import { guide } from "./guide";
 import { nodeProjectFS } from "./node-fs";
 import { findProjectRoot, isInside, toProjectPath } from "./root";
 
@@ -28,6 +29,8 @@ export interface CliEnv {
   cwd: string;
   /** Absolute path of pandoc.wasm. */
   wasmPath: string;
+  /** What `slipway guide` prints: README.md. */
+  readme: string;
   stdout: (text: string) => void;
   stderr: (text: string) => void;
 }
@@ -95,11 +98,15 @@ export async function main(argv: string[], env: CliEnv): Promise<number> {
       env.stdout(`${pkg.version}\n`);
       return EXIT_OK;
     }
+    if (rest.includes("-h") || rest.includes("--help")) {
+      env.stdout(USAGE);
+      return EXIT_OK;
+    }
+    if (command === "guide") {
+      env.stdout(guide(env.readme, rest.join(" ")) + "\n");
+      return EXIT_OK;
+    }
     if (command === "render") {
-      if (rest.includes("-h") || rest.includes("--help")) {
-        env.stdout(USAGE);
-        return EXIT_OK;
-      }
       return await render(parseRenderArgs(rest), env);
     }
     throw new UsageError(`unknown command: ${command}`);

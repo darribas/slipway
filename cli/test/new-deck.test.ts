@@ -65,6 +65,7 @@ async function render(deck: string, cwd: string) {
   const code = await main(["render", deck], {
     cwd,
     wasmPath: WASM,
+    readme: "",
     stdout: (t) => (stdout += t),
     stderr: (t) => (stderr += t),
   });

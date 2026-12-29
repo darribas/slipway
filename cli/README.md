@@ -14,11 +14,15 @@ Needs Node.js 20 or newer. There is no registry package; install the tarball
 straight from the project site:
 
 ```sh
-npm install -g https://darribas.github.io/slipway/cli/slipway-cli-0.6.0.tgz
+npm install -g https://darribas.github.io/slipway/cli/slipway-cli-0.7.0.tgz
 ```
 
 The tarball is about 16 MB (it carries `pandoc.wasm`, 56 MB unpacked) and has
-no dependencies, so nothing else is downloaded. To update, run the same
+no dependencies, so nothing else is downloaded.
+
+### Update or uninstall
+
+To update, run the same
 command with the new version number (the current one is shown at
 <https://darribas.github.io/slipway/cli/>); to remove,
 `npm uninstall -g slipway-cli`. Every version's tarball is also attached to
@@ -54,6 +58,8 @@ slipway render deck.qmd                 # writes deck.html next to deck.qmd
 slipway render deck.qmd -o out.html
 slipway render slides/deck.qmd --root . # look things up in the current folder
 slipway render deck.qmd --print         # writes deck-print.html, for "Save as PDF"
+slipway guide                           # this guide, offline
+slipway guide images                    # only the section on images
 slipway --version
 ```
 
@@ -62,7 +68,7 @@ From Vim: `:!slipway render %`
 `-o` only accepts `.html` files, so it can't overwrite a deck, and it creates
 folders that don't exist yet.
 
-### Project root
+## Project folder: where the theme and other files come from
 
 The deck's theme, bibliography, images, fonts and `{{< include >}}` files are
 looked up in its *project folder*:
@@ -77,19 +83,23 @@ Where you run the command from makes no difference. A path that starts with
 forgivingly inside the project folder: a bare file name is enough when it is
 unambiguous. Hidden files and folders and `node_modules` are ignored.
 
-**Images and videos** are embedded in the HTML: PNG, JPEG, GIF, WebP, SVG, AVIF, HEIC,
+## Images and videos
+
+Images and videos are embedded in the HTML: PNG, JPEG, GIF, WebP, SVG, AVIF, HEIC,
 MP4, MOV and WebM. HEIC photos only show in Safari, so you get a warning; use
 JPEG if the deck will be opened elsewhere. A long video makes a large file.
 You also get a warning for an image or include that can't be found. Addresses
 starting with `https://` stay links and need a connection.
 
-**Citations.** With a bibliography, `[@key]` is cited in Chicago author-date, or in
+## Citations
+
+With a bibliography, `[@key]` is cited in Chicago author-date, or in
 the style of the `.csl` file named by `csl:` in the YAML. A bare `@name` that is
 not in the bibliography stays as you typed it, so social-media handles are
 safe; an unknown `[@key]` shows as **key?**. Both give a warning when the deck
 declares a bibliography.
 
-### Output, warnings, exit codes
+## Output, warnings, exit codes
 
 - stdout carries one line, `Output created: <path>`.
 - Warnings (a missing citation, deprecated Sass) go to stderr; add

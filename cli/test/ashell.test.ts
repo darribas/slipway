@@ -225,6 +225,15 @@ describe("slipway-ashell.js — same HTML as every other surface", () => {
       }
     }
   });
+
+  test("guide prints the a-Shell README, or one section of it", () => {
+    const readme = readFileSync(resolve(HERE, "../README-ashell.md"), "utf8").trimEnd();
+    const proj = tempCopy();
+    expect(window.run(proj, "guide").printed).toBe(readme);
+    expect(window.run(proj, "guide", "images").printed).toMatch(/^## Images and videos\n/);
+    expect(window.run(proj, "guide", "update").printed).toContain("slipway-update.sh");
+    expect(window.run(proj, "guide", "bogus").printed).toMatch(/^slipway: the guide has no section on "bogus"/);
+  });
 });
 
 describe("slipway-ashell.js — installation problems", () => {
