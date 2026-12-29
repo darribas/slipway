@@ -14,7 +14,7 @@ export interface RenderInputs {
   bib: string | null; // raw BibTeX (may be null)
   csl?: string | null; // raw CSL style; absent or null means pandoc's default
   /**
-   * Images and fonts the renderer inlines as data URIs. Keys are lookup
+   * Images, videos and fonts the renderer inlines as data URIs. Keys are lookup
    * names: buildRenderInputs() registers each file under its basename, its
    * project path and its path relative to the deck; a hand-built map may use
    * basenames only. Fonts are always matched by basename.
@@ -36,11 +36,11 @@ export interface RenderDiagnostic {
 
 export interface RenderResult {
   html: string;
-  /** Every pandoc message as plain text, whatever its severity. */
+  /** Files that couldn't be used, then every pandoc message whatever its severity, as plain text. */
   warnings: string[];
   /**
-   * Sass messages (deprecations as "info", @warn as "warning") followed by
-   * pandoc's messages with their verbosity preserved.
+   * Sass messages (deprecations as "info", @warn as "warning"), files that
+   * couldn't be used, then pandoc's messages with their verbosity preserved.
    */
   diagnostics: RenderDiagnostic[];
   stderr: string;
@@ -66,8 +66,12 @@ export interface PandocJob {
     css: string;
     /** The deck's format.revealjs.* options, applied post-init. */
     revealOverrides: Record<string, unknown>;
+    /** The images and videos to embed once pandoc has run (RenderInputs.assets). */
+    assets: Map<string, Uint8Array>;
     /** Whether the deck names its bibliography, rather than one having been found for it. */
     bibDeclared: boolean;
+    /** Files the deck names that weren't found or can't be used. */
+    fileDiagnostics: RenderDiagnostic[];
     /** Messages raised before pandoc ran (Sass deprecations and @warn). */
     diagnostics: RenderDiagnostic[];
     /** Start timestamp (ms) for RenderResult.durationMs. */

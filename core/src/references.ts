@@ -30,7 +30,8 @@ export function percentDecode(text: string): string {
 /** Can answer "is this file name mentioned?" for the given markdown texts. */
 export function mentions(texts: string[]): (fileName: string) => boolean {
   const all = texts.join("\n");
-  const decoded = percentDecode(all);
+  // `my%20photo.jpg` and `my\_photo.jpg` are both ways to write a file name.
+  const decoded = percentDecode(all).replace(/\\(?=[!-/:-@[-`{-~])/g, "");
   return (name) => all.includes(name) || decoded.includes(name);
 }
 

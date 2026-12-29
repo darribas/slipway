@@ -706,94 +706,167 @@ describe("buildRenderInputs", () => {
     const pngB = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x02]);
     const page = (md: string) => `---\ntitle: T\n---\n\n## Slide\n\n${md}\n`;
     const uriOf = (bytes: Uint8Array) => `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`;
-    const stdinFor = async (files: Record<string, string | Uint8Array>, deckPath = "demos/deck.qmd") =>
-      prepareRender(await buildRenderInputs(deckPath, memProjectFS(files))).stdin;
+    const htmlFor = async (files: Record<string, string | Uint8Array>, deckPath = "demos/deck.qmd") =>
+      (await renderDeck(await loadPandoc(), await buildRenderInputs(deckPath, memProjectFS(files)))).html.replace(/\s+/g, " ");
 
     test("inlines an image in a sub-folder of assets/, referenced from a deck in demos/", async () => {
-      const stdin = await stdinFor({
+      const html = await htmlFor({
         "demos/deck.qmd": page("![plate](../assets/images/plate.png)"),
         "assets/images/plate.png": pngA,
       });
-      expect(stdin).toContain(`![plate](${uriOf(pngA)})`);
-      expect(stdin).not.toContain("assets/images/plate.png");
-    });
+      expect(html).toContain(`<img data-src="${uriOf(pngA)}" alt="plate" />`);
+      expect(html).not.toContain("assets/images/plate.png");
+    }, 60_000);
 
     test("resolves images beside the deck and deeper ../ chains", async () => {
-      const stdin = await stdinFor({
+      const html = await htmlFor({
         "talks/2026/deck.qmd": page("![a](img/a.png)\n\n![b](../../assets/b/b.png)"),
         "talks/2026/img/a.png": pngA,
         "assets/b/b.png": pngB,
       }, "talks/2026/deck.qmd");
-      expect(stdin).toContain(`![a](${uriOf(pngA)})`);
-      expect(stdin).toContain(`![b](${uriOf(pngB)})`);
-    });
+      expect(html).toContain(`<img data-src="${uriOf(pngA)}" alt="a" />`);
+      expect(html).toContain(`<img data-src="${uriOf(pngB)}" alt="b" />`);
+    }, 60_000);
 
     test("two images sharing a basename in different folders each resolve to their own file", async () => {
-      const stdin = await stdinFor({
+      const html = await htmlFor({
         "demos/deck.qmd": page("![one](../assets/a/x.png)\n\n![two](../assets/b/x.png)"),
         "assets/a/x.png": pngA,
         "assets/b/x.png": pngB,
       });
-      expect(stdin).toContain(`![one](${uriOf(pngA)})`);
-      expect(stdin).toContain(`![two](${uriOf(pngB)})`);
-    });
+      expect(html).toContain(`<img data-src="${uriOf(pngA)}" alt="one" />`);
+      expect(html).toContain(`<img data-src="${uriOf(pngB)}" alt="two" />`);
+    }, 60_000);
 
     test("forgiving references still work: bare basename, and assets/ paths written from the root", async () => {
-      const stdin = await stdinFor({
+      const html = await htmlFor({
         "demos/deck.qmd": page("![a](a.png)\n\n![b](assets/images/b.png)"),
         "assets/images/a.png": pngA,
         "assets/images/b.png": pngB,
       });
-      expect(stdin).toContain(`![a](${uriOf(pngA)})`);
-      expect(stdin).toContain(`![b](${uriOf(pngB)})`);
-    });
+      expect(html).toContain(`<img data-src="${uriOf(pngA)}" alt="a" />`);
+      expect(html).toContain(`<img data-src="${uriOf(pngB)}" alt="b" />`);
+    }, 60_000);
   });
 
-  // #56: references the old single regex missed.
-  describe("image inlining (#56)", () => {
+  describe("embedding images and videos", () => {
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x03]);
-    const uri = `data:image/png;base64,${Buffer.from(png).toString("base64")}`;
-    const stdinFor = async (md: string, files: Record<string, Uint8Array> = { "assets/plate.png": png }) =>
-      prepareRender(await buildRenderInputs("deck.qmd", memProjectFS({
-        "deck.qmd": `---\ntitle: T\n---\n\n${md}\n`,
+    const uri = `data:image/png;base64,${base64Encode(png)}`;
+    /** The slides of `md`, whitespace collapsed, and what was reported. */
+    const render = async (md: string, files: Record<string, string | Uint8Array> = { "assets/plate.png": png }, yaml = "") => {
+      const result = await renderDeck(await loadPandoc(), await buildRenderInputs("deck.qmd", memProjectFS({
+        "deck.qmd": `---\ntitle: T\n${yaml}---\n\n${md}\n`,
         ...files,
-      }))).stdin;
+      })));
+      const start = result.html.indexOf('<div class="slides">');
+      return {
+        html: result.html.slice(start, result.html.indexOf("<script", start)).replace(/\s+/g, " "),
+        full: result.html,
+        warnings: result.diagnostics.filter((d) => d.severity === "warning").map((d) => d.message),
+      };
+    };
 
+    // #56
     test("captions holding a citation or a link", async () => {
-      const stdin = await stdinFor(
+      const { html } = await render(
         "## A\n\n![fig. 1 — Openshaw [-@openshaw1994]](assets/plate.png){.side}\n\n" +
         "## B\n\n![see [the paper](https://example.org)](assets/plate.png \"t\")",
       );
-      expect(stdin).toContain(`![fig. 1 — Openshaw [-@openshaw1994]](${uri}){.side}`);
-      expect(stdin).toContain(`![see [the paper](https://example.org)](${uri} "t")`);
-      expect(stdin).not.toContain("assets/plate.png");
-    });
+      expect(html.split(`data-src="${uri}"`)).toHaveLength(3);
+      expect(html).toContain('title="t"');
+      expect(html).toContain('<a href="https://example.org">the paper</a>');
+    }, 60_000);
 
-    test("slide background-image, quoted, single-quoted or bare", async () => {
-      const stdin = await stdinFor(
+    // #56
+    test("slide backgrounds: quoted, single-quoted, bare, and on the title slide", async () => {
+      const { html } = await render(
         '## A {background-image="assets/plate.png"}\n\n' +
         "## B {background-image='plate.png' background-size=contain}\n\n" +
         "## C {background-image=assets/plate.png}",
+        undefined,
+        "title-slide-attributes:\n  data-background-image: assets/plate.png\n",
       );
-      expect(stdin).toContain(`## A {background-image="${uri}"}`);
-      expect(stdin).toContain(`## B {background-image="${uri}" background-size=contain}`);
-      expect(stdin).toContain(`## C {background-image="${uri}"}`);
-    });
+      // Once per slide: pandoc repeats the attribute on the heading, where
+      // reveal.js never looks.
+      expect(html.match(/<section[^>]*data-background-image="data:/g)).toHaveLength(4);
+      expect(html.split(uri)).toHaveLength(5);
+    }, 60_000);
 
-    test("file names with spaces: angle-bracket and percent-encoded references", async () => {
-      const stdin = await stdinFor(
-        "## A\n\n![a](<assets/my plate.png>)\n\n## B\n\n![b](assets/my%20plate.png)",
-        { "assets/my plate.png": png },
+    // #56, and the notations no regex over the markdown caught
+    test("every way of writing the reference", async () => {
+      const files = { "assets/my plate.png": png, "my_plate.png": png, "a&b.png": png, "Café.PNG": png };
+      const refs = [
+        "![a](<assets/my plate.png>)", "![b](assets/my%20plate.png)", "![c][ref]", "![d](my\\_plate.png)",
+        '<img alt="e" src="assets/my plate.png">', "<img alt='f' src='a&amp;b.png'>", "![g](a&b.png)", "![h](Café.PNG)", "![i](./my_plate.png)",
+      ];
+      const { html, warnings } = await render(`## A\n\n${refs.join("\n")}\n\n[ref]: assets/my%20plate.png`, files);
+      expect(html.split(uri)).toHaveLength(refs.length + 1);
+      expect(warnings).toEqual([]);
+    }, 60_000);
+
+    test("an image shown in a code sample or a comment is left alone", async () => {
+      const { html, warnings } = await render(
+        '## A\n\n`![x](assets/plate.png)`\n\n```html\n<img src="assets/plate.png">\n```\n\n<!-- <img src="gone.png"> -->',
       );
-      expect(stdin).toContain(`![a](${uri})`);
-      expect(stdin).toContain(`![b](${uri})`);
-    });
+      expect(html).not.toContain("data:image");
+      expect(html).toContain("![x](assets/plate.png)");
+      expect(warnings).toEqual([]);
+    }, 60_000);
 
-    test("unknown references and remote URLs are left alone", async () => {
-      const md = "## A {background-image=\"https://example.org/x.png\"}\n\n![x](assets/missing.png)\n\n![y](<assets/no such.png>)";
-      const stdin = await stdinFor(md);
-      expect(stdin).toContain(md);
-    });
+    test("a remote image is never swapped for a local file of the same name", async () => {
+      const { html, warnings } = await render(
+        '## A {background-image="https://example.org/plate.png"}\n\n![x](https://example.org/assets/plate.png) <img src="//example.org/plate.png">',
+      );
+      expect(html).not.toContain("data:image");
+      expect(warnings).toEqual([]);
+    }, 60_000);
+
+    test("a missing image, an unknown kind of file and a missing include are each reported once", async () => {
+      const { html, full, warnings } = await render(
+        "## A\n\n![x](assets/gone.png) ![x](assets/gone.png)\n\n![y](assets/paper.pdf)\n\n{{< include _gone.qmd >}}",
+      );
+      expect(warnings).toEqual([
+        'include "_gone.qmd" not found; its slides are missing',
+        '"assets/gone.png" not found; the slide will have a gap',
+        '"assets/paper.pdf" is not a kind of file that can be embedded; the deck only links to it',
+      ]);
+      expect(html).toContain('data-src="assets/gone.png"');
+      expect(full).not.toContain("slipway:videos");
+    }, 60_000);
+
+    test("AVIF, HEIC and videos are embedded; HEIC with a warning", async () => {
+      const { html, full, warnings } = await render(
+        '## A\n\n![a](x.avif) ![b](IMG_1.HEIC) ![c](clip.mp4){width=50%} ![d](clip.mov) ![e](clip.webm#t=5)\n\n## B {background-video="clip.mp4"}',
+        { "x.avif": png.slice(), "IMG_1.HEIC": png.slice(), "clip.mp4": png.slice(), "clip.mov": png.slice(), "clip.webm": png.slice() },
+      );
+      const data = base64Encode(png);
+      for (const ref of [
+        `<img data-src="data:image/avif;base64,${data}"`,
+        `<img data-src="data:image/heic;base64,${data}"`,
+        `<video data-src="data:video/mp4;base64,${data}"`,
+        `<video data-src="data:video/quicktime;base64,${data}"`,
+        `<video data-src="data:video/webm;base64,${data}#t=5"`,
+        `<section id="b" class="slide level2" data-background-video="data:video/mp4;base64,${data}"`,
+      ]) expect(html).toContain(ref);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatch(/"IMG_1\.HEIC" is a HEIC photo, which only Safari shows/);
+      // A script turns videos into blob URLs; it must run before reveal.js does.
+      const script = full.indexOf('<script data-from="slipway:videos">');
+      expect(script).toBeGreaterThan(0);
+      expect(script).toBeLessThan(full.indexOf("Reveal.initialize("));
+    }, 60_000);
+
+    // A 3 MB photo used to go through pandoc as text: 20-30 s and 250 MB.
+    test("pandoc sees paths, not image data", async () => {
+      const photo = new Uint8Array(3_000_000).fill(7);
+      const inputs = await buildRenderInputs("deck.qmd", memProjectFS({ "deck.qmd": "# A\n\n![x](photo.jpg)\n", "photo.jpg": photo }));
+      const job = prepareRender(inputs);
+      expect(job.stdin).toBe("# A\n\n![x](photo.jpg)\n");
+      expect(Object.keys(job.files)).toEqual([]);
+      const pandoc = await loadPandoc();
+      const { html } = finalizeRender(job, await pandoc.convert(job.options, job.stdin, job.files));
+      expect(html).toContain(base64Encode(photo));
+    }, 60_000);
   });
 
   test("include candidates are keyed by path and basename, excluding the deck", async () => {
@@ -907,7 +980,7 @@ describe("buildRenderInputs", () => {
       'theme "../assets/gone.scss" not found; using only.scss',
       'bibliography "gone.bib" not found; rendering without a bibliography',
     ]);
-    expect(prepareRender(inputs).ctx.diagnostics.map((d) => d.severity)).toContain("warning");
+    expect(prepareRender(inputs).ctx.fileDiagnostics).toEqual(inputs.diagnostics);
   });
 
   test("project folder: nearest _quarto.yml above the deck, else the deck's own folder", () => {

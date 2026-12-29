@@ -154,6 +154,36 @@ describe(`slipway-ashell.js in ${BROWSER}`, () => {
     assert.equal(existsSync(join(dir, "deck.html")), false);
   });
 
+  test("photos and videos end up inside the file, and a video background plays from it", async () => {
+    const dir = tempCopy();
+    // The size of a real photo; going through pandoc it took over 20 s.
+    writeFileSync(join(dir, "photo.jpg"), Buffer.alloc(3_000_000, "photo"));
+    writeFileSync(join(dir, "clip.mp4"), Buffer.alloc(200_000, "clip"));
+    writeFileSync(join(dir, "deck.qmd"), '# A {background-video="clip.mp4"}\n\n![](photo.jpg)\n\n![](clip.mp4#t=1)\n\n![](gone.png)\n');
+    const started = Date.now();
+    assert.equal(
+      await run(dir, "render", "deck.qmd"),
+      'warning: "gone.png" not found; the slide will have a gap\nOutput created: deck.html',
+    );
+    assert.ok(Date.now() - started < 15_000, `took ${Date.now() - started} ms`);
+    const deck = await browser.newPage();
+    await deck.goto(pathToFileURL(join(dir, "deck.html")).href);
+    await deck.waitForFunction(() => window.Reveal?.isReady?.());
+    const seen = await deck.evaluate(async () => {
+      const source = document.querySelector(".backgrounds video source");
+      const video = document.querySelector(".slides video");
+      const image = document.querySelector(".slides img");
+      return {
+        type: source?.type,
+        video: (await (await fetch(source.src)).arrayBuffer()).byteLength,
+        inline: /^blob:.*#t=1$/.test(video.getAttribute("src") || video.dataset.src),
+        image: atob((image.src || image.dataset.src).split(",")[1]).length,
+      };
+    });
+    assert.deepEqual(seen, { type: "video/mp4", video: 200_000, inline: true, image: 3_000_000 });
+    await deck.close();
+  });
+
   test("the rendered file presents: reveal.js starts and moves between slides", async () => {
     const proj = tempCopy(demoProject());
     await run(proj, "render", "demos/slide.qmd");

@@ -5,6 +5,7 @@
 // `theme: ../assets/imago.scss` behave identically everywhere.
 
 import { extractDeclarations, normalizeSource } from "./frontmatter";
+import { MEDIA_EXTENSIONS } from "./media";
 import { resolveDeclaredPath } from "./path-resolve";
 import { normalize } from "./paths";
 import { fontUrls, hasComputedUrls, includePaths, mentions, parentPaths } from "./references";
@@ -30,10 +31,7 @@ export interface ProjectFS {
   isFile?(path: string): Promise<boolean>;
 }
 
-// Binary assets the renderer inlines as data URIs: images (rewritten into
-// the markdown) and fonts (rewritten into the compiled theme CSS).
-export const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg"]);
-export const FONT_EXTENSIONS = new Set(["woff2", "woff", "ttf", "otf"]);
+const FONT_EXTENSIONS = new Set(["woff2", "woff", "ttf", "otf"]);
 const INCLUDE_EXTENSIONS = new Set(["qmd", "md", "markdown"]);
 
 function dirOf(path: string): string {
@@ -171,20 +169,20 @@ function* gatherInputs(qmdPath: string): Gather<RenderInputs> {
     if (exact !== undefined) includes.set(ref, exact);
   }
 
-  // Images the deck mentions, and fonts the theme does. Reading and encoding
+  // Images and videos the deck mentions, and fonts the theme does. Reading and encoding
   // the rest of the project's assets would only cost time and memory.
   const texts = [qmd, ...new Set(includes.values())];
   const mentioned = mentions(texts);
   const allFonts = hasComputedUrls(stylesheet);
   const assetPaths: string[] = [];
   for (const ref of new Set(texts.flatMap(parentPaths))) {
-    if (!IMAGE_EXTENSIONS.has(extOf(ref))) continue;
+    if (!MEDIA_EXTENSIONS.has(extOf(ref))) continue;
     const path = yield* resolveExactly(ref, deckDir);
     if (path && !listed.has(path)) assetPaths.push(path);
   }
   for (const p of all) {
     const ext = extOf(p);
-    if (IMAGE_EXTENSIONS.has(ext) ? mentioned(nameOf(p)) : FONT_EXTENSIONS.has(ext) && (allFonts || stylesheet.includes(nameOf(p)))) {
+    if (MEDIA_EXTENSIONS.has(ext) ? mentioned(nameOf(p)) : FONT_EXTENSIONS.has(ext) && (allFonts || stylesheet.includes(nameOf(p)))) {
       assetPaths.push(p);
     }
   }

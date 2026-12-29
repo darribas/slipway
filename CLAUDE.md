@@ -51,7 +51,8 @@ core/                                  @slipway/core — the shared renderer.
                                        No DOM, no Node built-ins, no fetch,
                                        no bundler-specific imports.
   src/                                 render, sass, preprocess,
-                                       inline-assets, frontmatter,
+                                       media (images and videos, after
+                                       pandoc), inline-assets, frontmatter,
                                        project (which files a deck needs),
                                        references, paths (project-folder and
                                        ignore rules, POSIX path helpers),
