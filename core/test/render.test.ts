@@ -303,6 +303,15 @@ describe("seeded Imago theme", () => {
     expect(html).toMatch(/\.reveal\s*\{[^}]*color:\s*#4a4a49/i);
   }, 30_000);
 
+  test("Figtree and navy headings reach reveal.js", async () => {
+    const { html } = await renderDeck(pandoc, await loadSeededImagoInputs());
+    // reveal.js's base theme sets these too, so the theme's must come last.
+    const last = (name: string) => [...html.matchAll(new RegExp(`--r-${name}:\\s*([^;]+);`, "g"))].pop()?.[1];
+    expect(last("main-font")).toBe("Figtree, sans-serif");
+    expect(last("heading-font")).toBe("Figtree, sans-serif");
+    expect(last("heading-color")?.toLowerCase()).toBe("#24226f");
+  }, 30_000);
+
   test("H1 is sized down from reveal's 2.5em default", async () => {
     const { html } = await renderDeck(pandoc, await loadSeededImagoInputs());
     expect(html).toMatch(/\.reveal h1\s*\{[^}]*font-size:\s*1\.8em/i);

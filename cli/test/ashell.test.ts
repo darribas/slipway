@@ -214,6 +214,13 @@ describe("slipway-ashell.js — same HTML as every other surface", () => {
     expect(window.run(proj).printed).toContain("slipway render <deck.qmd>");
   });
 
+  test("-e quarto is refused, not ignored", () => {
+    const proj = tempCopy(DEMO);
+    const { printed, done } = window.run(proj, "render", "demos/slide.qmd", "-e", "quarto");
+    expect(done).toBe(false);
+    expect(printed).toContain("the quarto engine does not run in a-Shell yet");
+  });
+
   test("no regular expression older iPads can't read", () => {
     // Safari has lookbehind only from iPadOS 16.4; before that it is an error
     // when the script runs, whatever the build's `target` says. (The yaml

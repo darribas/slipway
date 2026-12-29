@@ -14,6 +14,7 @@ console.warn = (...args: unknown[]) => process.stderr.write(args.join(" ") + "\n
 main(process.argv.slice(2), {
   cwd: process.cwd(),
   wasmPath: process.env.SLIPWAY_PANDOC_WASM || fileURLToPath(new URL("./pandoc.wasm", import.meta.url)),
+  quartoDir: process.env.SLIPWAY_QUARTO || fileURLToPath(new URL("./quarto", import.meta.url)),
   readme,
   stdout: (text) => process.stdout.write(text),
   stderr: (text) => process.stderr.write(text),

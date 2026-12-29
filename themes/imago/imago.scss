@@ -64,6 +64,16 @@ $presentation-menu-color: $imago-grey;
 
 /*-- scss:rules --*/
 
+// Fonts and heading colour. Like `$body-color` below, the `$font-family-…`
+// and `$presentation-heading-…` defaults only reach the slides through
+// Quarto's reveal template. reveal.js reads both from these custom
+// properties, so set them here for Slipway's standalone compile.
+:root {
+  --r-main-font: #{$font-family-sans-serif};
+  --r-heading-font: #{$presentation-heading-font};
+  --r-heading-color: #{$presentation-heading-color};
+}
+
 // Default body text colour. The `$body-color` default above only takes
 // effect inside Quarto's reveal template; Slipway compiles this SCSS
 // standalone, so without an explicit rule the text falls through to

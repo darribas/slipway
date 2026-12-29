@@ -3,7 +3,7 @@
 // source), Dart Sass, yaml and the WASI shim are all inlined, so the npm
 // tarball installs without touching a registry.
 
-import { chmodSync, copyFileSync, mkdirSync, statSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -61,6 +61,11 @@ await build({
 // pandoc-wasm's `exports` only exposes its entry point; the wasm sits next to it.
 const wasmSrc = resolve(dirname(require.resolve("pandoc-wasm")), "pandoc.wasm");
 copyFileSync(wasmSrc, resolve(ROOT, "dist/pandoc.wasm"));
+
+// The Quarto engine, for whoever has built it (quarto/build.sh). Not in the npm tarball.
+const quarto = resolve(ROOT, "../quarto/dist");
+rmSync(resolve(ROOT, "dist/quarto"), { recursive: true, force: true });
+if (existsSync(quarto)) cpSync(quarto, resolve(ROOT, "dist/quarto"), { recursive: true });
 
 const mb = (p) => (statSync(p).size / 1024 / 1024).toFixed(1);
 console.log(`build: dist/slipway.mjs (${mb(OUT)} MB) + dist/slipway-ashell.js (${mb(ASHELL)} MB) + dist/pandoc.wasm (${mb(resolve(ROOT, "dist/pandoc.wasm"))} MB)`);

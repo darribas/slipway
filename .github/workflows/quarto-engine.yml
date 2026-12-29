@@ -1,0 +1,80 @@
+# Build the experimental Quarto 2 engine (quarto/) and run the tests that need
+# it. Kept apart from CI because the build takes long; it is cached, so only a
+# change under quarto/ pays for it. The engine is left as the run's
+# `quarto-engine` artifact. Nothing here is published or deployed.
+
+name: Quarto engine
+
+on:
+  push:
+    paths:
+      - "quarto/**"
+      - "!quarto/progress/**"
+      - "!quarto/README.md"
+      - "core/src/**"
+      - "core/test/**"
+      - "cli/src/**"
+      - "themes/**"
+      - ".github/workflows/quarto-engine.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quarto-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quarto-engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            core/package-lock.json
+            cli/package-lock.json
+
+      - name: Install dependencies
+        run: for p in core cli; do (cd "$p" && npm ci); done
+
+      - name: Restore the built engine
+        id: engine
+        uses: actions/cache@v4
+        with:
+          path: quarto/dist
+          key: quarto-engine-${{ hashFiles('quarto/Q2_VERSION', 'quarto/build.sh', 'quarto/bundle.mjs', 'quarto/*.js') }}
+
+      - name: Build the engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: |
+          . quarto/Q2_VERSION
+          cargo install wasm-bindgen-cli --version "$WASM_BINDGEN" --locked
+          npm install -g binaryen@134.0.0
+          quarto/build.sh
+
+      # Before the tests: they fail on a new q2 until its hashes are recorded,
+      # and recording them needs the engine (quarto/README.md).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quarto-engine
+          path: quarto/dist
+
+      - name: Render tests with the real engine
+        run: npm test
+        working-directory: core
+        env:
+          SLIPWAY_REQUIRE_QUARTO: "1"
+
+      - name: slipway render -e quarto
+        run: |
+          npm run build
+          printf -- '---\ntitle: Hello\nformat: revealjs\n---\n\n## One\n\n$x^2$\n' > "$RUNNER_TEMP/deck.qmd"
+          node dist/slipway.mjs render "$RUNNER_TEMP/deck.qmd" -e quarto
+          grep -q "<math" "$RUNNER_TEMP/deck.html"
+        working-directory: cli

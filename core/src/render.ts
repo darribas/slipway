@@ -1,8 +1,8 @@
 import { compileScss } from "./sass";
 import { preprocessDeck } from "./preprocess";
 import { extractDeclarations } from "./frontmatter";
-import { injectRevealConfigOverride, injectSandboxCompat, inlineFontUrls, inlineKatexAssets, inlineRevealAssets, inlineThemeCss } from "./inline-assets";
-import { base64Encode, now } from "./host";
+import { fontUris, injectRevealConfigOverride, injectSandboxCompat, inlineFontUrls, inlineKatexAssets, inlineRevealAssets, inlineThemeCss } from "./inline-assets";
+import { now } from "./host";
 import { embedMedia } from "./media";
 import type {
   PandocInstance,
@@ -13,13 +13,6 @@ import type {
   RenderInputs,
   RenderResult,
 } from "./types";
-
-const FONT_TYPES: Record<string, string> = {
-  woff2: "font/woff2",
-  woff: "font/woff",
-  ttf: "font/ttf",
-  otf: "font/otf",
-};
 
 /**
  * Everything that happens before pandoc: compile the theme with its fonts
@@ -42,18 +35,9 @@ export function prepareRender(inputs: RenderInputs): PandocJob {
       : compileScss(inputs.stylesheet, diagnostics)
     : "";
 
-  // Fonts must become data URIs because the deck renders in a null-origin
-  // sandboxed iframe where relative URLs don't resolve. The CSS names them by
-  // basename, so only basename keys matter. Images and videos go in after
-  // pandoc (see media.ts).
-  const fontUris = new Map<string, string>();
-  for (const [name, bytes] of css ? inputs.assets : []) {
-    const type = FONT_TYPES[name.split(".").pop()!.toLowerCase()];
-    if (type && !name.includes("/")) fontUris.set(name, `data:${type};base64,${base64Encode(bytes)}`);
-  }
-
   // Embed self-hosted theme fonts as data URIs before the CSS is inlined.
-  if (css) css = inlineFontUrls(css, fontUris);
+  // Images and videos go in after pandoc (see media.ts).
+  if (css) css = inlineFontUrls(css, fontUris(inputs.assets));
 
   const { qmd, missingIncludes } = preprocessDeck(inputs.qmd, { includes: inputs.includes });
   for (const path of missingIncludes) {

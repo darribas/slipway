@@ -57,12 +57,13 @@ afterAll(() => {
   for (const dir of scratch) rmSync(dir, { recursive: true, force: true });
 });
 
-async function cli(argv: string[], cwd: string) {
+async function cli(argv: string[], cwd: string, quartoDir = join(cwd, "no-quarto")) {
   let stdout = "";
   let stderr = "";
   const code = await main(argv, {
     cwd,
     wasmPath: WASM,
+    quartoDir,
     readme: README,
     stdout: (t) => (stdout += t),
     stderr: (t) => (stderr += t),
@@ -201,6 +202,49 @@ describe("warnings and exit codes", () => {
     const help = await cli(["--help"], tempDir());
     expect(help.code).toBe(EXIT_OK);
     expect(help.stdout).toContain("slipway render <deck.qmd>");
+  });
+});
+
+describe("-e / --engine", () => {
+  const deck = "---\nformat: revealjs\n---\n\n## One\n";
+  function project(): string {
+    const proj = tempDir();
+    writeFileSync(join(proj, "deck.qmd"), deck);
+    return proj;
+  }
+
+  test("quarto, or q2, loads quarto.mjs + quarto.wasm and renders with them", async () => {
+    // A stand-in with the real module's interface (quarto/entry.js).
+    const dir = tempDir();
+    writeFileSync(join(dir, "quarto.wasm"), "wasm");
+    writeFileSync(join(dir, "quarto.mjs"), `export async function createQuartoInstance(wasm, sass) {
+      const files = new Map();
+      return {
+        clear: () => files.clear(), write: (p, d) => files.set(p, d), read: () => null, setMetadata() {},
+        render: async (p) => ({ success: true, format: "revealjs", html: "<!--" + [new TextDecoder().decode(wasm), typeof sass.compileString, p, files.get(p)].join("|") + "-->" }),
+      };
+    }`);
+    for (const flags of [["-e", "quarto"], ["--engine=quarto"], ["--engine", "q2"]]) {
+      const proj = project();
+      const { code, stdout, stderr } = await cli(["render", "deck.qmd", ...flags], proj, dir);
+      expect({ code, stdout, stderr }).toEqual({ code: EXIT_OK, stdout: "Output created: deck.html\n", stderr: "" });
+      expect(readFileSync(join(proj, "deck.html"), "utf8")).toContain(`<!--wasm|function|/project/deck.qmd|${deck}-->`);
+    }
+  });
+
+  test("says so when the engine isn't installed, and writes nothing", async () => {
+    const proj = project();
+    const { code, stderr } = await cli(["render", "deck.qmd", "-e", "quarto"], proj);
+    expect(code).toBe(EXIT_RENDER_ERROR);
+    expect(stderr).toMatch(/quarto engine is not installed.*no-quarto.*slipway guide quarto/);
+    expect(existsSync(join(proj, "deck.html"))).toBe(false);
+    expect(guide(README, "quarto")).toContain("quarto.wasm");
+  });
+
+  test("an unknown engine is a usage error", async () => {
+    const { code, stderr } = await cli(["render", "deck.qmd", "-e", "latex"], project());
+    expect(code).toBe(EXIT_USAGE);
+    expect(stderr).toContain("unknown engine: latex");
   });
 });
 
