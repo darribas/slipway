@@ -936,6 +936,14 @@ describe("buildRenderInputs", () => {
       expect(inputs.diagnostics).toEqual([]);
     });
 
+    test("are found however the deck writes the path", async () => {
+      const names = ["bare", "quoted", "single", "angle bracket", "encoded name", "first"];
+      const text = '../first.png\n![](../bare.png) <img src="../quoted.png"> {x=\'../single.png\'} ![](<../angle bracket.png>) ![](../encoded%20name.png)';
+      const files = Object.fromEntries(names.map((n) => [`../${n}.png`, png]));
+      const inputs = await buildRenderInputs("deck.qmd", memProjectFS({ "deck.qmd": text, ...files }));
+      for (const n of names) expect(inputs.assets.has(`../${n}.png`), n).toBe(true);
+    });
+
     test("are never picked up otherwise", async () => {
       const inputs = await buildRenderInputs("deck.qmd", memProjectFS({ "deck.qmd": deck(""), ...outside }));
       expect(inputs.stylesheet).toBe("");

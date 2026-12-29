@@ -213,6 +213,18 @@ describe("slipway-ashell.js — same HTML as every other surface", () => {
     expect(window.run(proj, "--help").printed).toContain("slipway render <deck.qmd>");
     expect(window.run(proj).printed).toContain("slipway render <deck.qmd>");
   });
+
+  test("no regular expression older iPads can't read", () => {
+    // Safari has lookbehind only from iPadOS 16.4; before that it is an error
+    // when the script runs, whatever the build's `target` says. (The yaml
+    // package has some too, but tries them and falls back.)
+    for (const dir of ["../../core/src", "../src"].map((d) => resolve(HERE, d))) {
+      for (const file of readdirSync(dir, { recursive: true, encoding: "utf8" })) {
+        if (!/\.[jt]s$/.test(file) || file.startsWith("generated")) continue;
+        expect(readFileSync(join(dir, file), "utf8"), file).not.toMatch(/\(\?<[!=]/);
+      }
+    }
+  });
 });
 
 describe("slipway-ashell.js — installation problems", () => {

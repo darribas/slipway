@@ -38,7 +38,8 @@ export function mentions(texts: string[]): (fileName: string) => boolean {
 /** Every `../…` path in a markdown text: quoted, `<bracketed>` or bare. */
 export function parentPaths(text: string): string[] {
   const out = new Set<string>();
-  const re = /"(\.\.\/[^"\n]+)"|'(\.\.\/[^'\n]+)'|<(\.\.\/[^>\n]+)>|(?<![\w./])(\.\.\/[^\s"'<>(){}]+)/g;
+  // No lookbehind: Safari only has it from iPadOS 16.4.
+  const re = /"(\.\.\/[^"\n]+)"|'(\.\.\/[^'\n]+)'|<(\.\.\/[^>\n]+)>|(?:^|[^\w./])(\.\.\/[^\s"'<>(){}]+)/g;
   for (const m of text.matchAll(re)) out.add(percentDecode(m[1] ?? m[2] ?? m[3] ?? m[4]));
   return [...out];
 }

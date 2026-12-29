@@ -1140,6 +1140,10 @@ It also fixes a bug: the vendored `convert()` paused between clearing pandoc's v
 
 Goldens unchanged. CLI 0.6.0.
 
+### Increment 45c: renders on iPadOS before 16.4
+
+Increment 45's scan for `../` paths used a regex lookbehind, which Safari has only had since iPadOS 16.4: on an older system every render in 0.6.0 would stop with an error. esbuild can't translate it and only delays the failure to run time, and CI's WebKit is current, so nothing caught it. Rewritten without one; a test now rejects lookbehinds in `core/src` and `cli/src`. (The yaml package has some, with a fallback.)
+
 ## Repo cleanup (deferred)
 
 Small tidy-ups to land at the next natural stopping point — none are blocking, all are bookkeeping. (`phase0/` removal and KaTeX inlining were cleared — see increments 25 and 22.)
