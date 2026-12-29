@@ -10,7 +10,7 @@
 
 import { createHash } from "node:crypto";
 import {
-  cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
+  cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -56,6 +56,7 @@ function ashellWindow(scriptDir = DIST) {
     isFile: (p: string) => existsSync(abs(p)) && statSync(abs(p)).isFile(),
     isDirectory: (p: string) => existsSync(abs(p)) && statSync(abs(p)).isDirectory(),
     getFileSize: (p: string) => statSync(abs(p)).size,
+    makeFolder: (p: string) => { try { mkdirSync(abs(p)); return 0; } catch { return -1; } }, // one level only
   };
   const context = vm.createContext({
     jsc,
@@ -117,6 +118,31 @@ describe("slipway-ashell.js — same HTML as every other surface", () => {
     const demo = tempCopy(DEMO);
     window.run(demo, "render", "demos/slide.qmd", "--print", "-o", "print.html");
     expect(sha(join(demo, "print.html"))).toBe(GOLDENS["demo-slide.print"].sha256);
+  }, 60_000);
+
+  test("the deck and other non-HTML files are never overwritten", () => {
+    const proj = tempCopy();
+    const source = "# Hi\n";
+    writeFileSync(join(proj, "deck.qmd"), source);
+    writeFileSync(join(proj, "notes.md"), source);
+    expect(window.run(proj, "render", "deck.qmd", "-o", "deck.qmd").printed).toMatch(/^slipway: the output would overwrite the deck/);
+    expect(window.run(proj, "render", "deck.qmd", "-o", "x/../notes.md").printed).toMatch(/^slipway: the output must be an \.html file/);
+    expect(readFileSync(join(proj, "deck.qmd"), "utf8")).toBe(source);
+    expect(readFileSync(join(proj, "notes.md"), "utf8")).toBe(source);
+  });
+
+  test("--print has its own default name; -o creates missing folders", () => {
+    const proj = tempCopy();
+    writeFileSync(join(proj, "deck.qmd"), "# Hi\n");
+    window.run(proj, "render", "deck.qmd");
+    const normal = sha(join(proj, "deck.html"));
+    expect(window.run(proj, "render", "deck.qmd", "--print").printed).toBe("Output created: deck-print.html");
+    expect(sha(join(proj, "deck.html"))).toBe(normal);
+    expect(window.run(proj, "render", "deck.qmd", "-o", "out/talks/deck.html").printed).toBe("Output created: out/talks/deck.html");
+    expect(sha(join(proj, "out/talks/deck.html"))).toBe(normal);
+    // A folder that can't be made: `notes` is a file.
+    writeFileSync(join(proj, "notes"), "");
+    expect(window.run(proj, "render", "deck.qmd", "-o", "notes/deck.html").printed).toMatch(/error: could not create the output folder .*notes$/);
   }, 60_000);
 
   test("_quarto.yml marks the root; hidden folders and node_modules are ignored", () => {

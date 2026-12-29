@@ -94,6 +94,30 @@ describe("slipway render — same HTML as the PWA", () => {
     expect(existsSync(join(proj, "slide.html"))).toBe(false);
   }, 60_000);
 
+  test("the deck and other non-HTML files are never overwritten", async () => {
+    const proj = tempDir();
+    writeFileSync(join(proj, "deck.qmd"), "# Hi\n");
+    for (const out of ["deck.qmd", "./deck.qmd", "notes.md"]) {
+      const { code, stderr } = await cli(["render", "deck.qmd", "-o", out], proj);
+      expect(code, out).toBe(EXIT_USAGE);
+      expect(stderr, out).toMatch(/overwrite the deck|must be an \.html file/);
+    }
+    expect(readFileSync(join(proj, "deck.qmd"), "utf8")).toBe("# Hi\n");
+  });
+
+  test("--print has its own default name; -o creates missing folders, and reports one it can't", async () => {
+    const proj = tempDir();
+    writeFileSync(join(proj, "deck.qmd"), "# Hi\n");
+    expect((await cli(["render", "deck.qmd", "--print"], proj)).stdout).toBe("Output created: deck-print.html\n");
+    expect(existsSync(join(proj, "deck.html"))).toBe(false);
+    expect((await cli(["render", "deck.qmd", "-o", "out/talks/deck.html"], proj)).code).toBe(EXIT_OK);
+    expect(existsSync(join(proj, "out/talks/deck.html"))).toBe(true);
+    writeFileSync(join(proj, "notes"), "");
+    const blocked = await cli(["render", "deck.qmd", "-o", "notes/deck.html"], proj);
+    expect(blocked.code).toBe(EXIT_RENDER_ERROR);
+    expect(blocked.stderr).toMatch(/^error: could not write notes\/deck\.html/);
+  }, 60_000);
+
   test("--print writes the print variant", async () => {
     const proj = tempCopy(DEMO);
     const { code } = await cli(["render", "demos/slide.qmd", "--print", "--output=print.html"], proj);
