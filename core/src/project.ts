@@ -4,7 +4,7 @@
 // the CLI). Keeping the resolution rules here is what makes
 // `theme: ../assets/imago.scss` behave identically everywhere.
 
-import { extractDeclarations } from "./frontmatter";
+import { extractDeclarations, normalizeSource } from "./frontmatter";
 import { resolveDeclaredPath } from "./path-resolve";
 import { normalize } from "./paths";
 import { fontUrls, hasComputedUrls, includePaths, mentions, parentPaths } from "./references";
@@ -90,7 +90,7 @@ function* readBytes(path: string): Gather<Uint8Array> {
 }
 
 function* gatherInputs(qmdPath: string): Gather<RenderInputs> {
-  const qmd = yield* readText(qmdPath);
+  const qmd = normalizeSource(yield* readText(qmdPath));
   const all = yield* listFiles();
   const listed = new Set(all);
   const deckDir = dirOf(qmdPath);
@@ -129,9 +129,30 @@ function* gatherInputs(qmdPath: string): Gather<RenderInputs> {
   const stylesheet = themePath ? yield* readText(themePath) : "";
   const bib = bibPath ? yield* readText(bibPath) : null;
 
-  // Includes are keyed by project path, path relative to the deck and
-  // basename, so `_snippet.qmd` and `includes/_snippet.qmd` both resolve.
-  // When two files share a basename the first one wins on that key.
+  // The citation style has no fallback file: without one, pandoc's default
+  // (Chicago author-date) applies. A missing file must not reach pandoc,
+  // which would refuse to render.
+  let csl: string | null = null;
+  if (declared.csl) {
+    const cslPath = (yield* resolveExactly(declared.csl, deckDir)) ?? resolveDeclaredPath(declared.csl, all);
+    const problem = (what: string) =>
+      diagnostics.push({ severity: "warning", message: `citation style "${declared.csl}" ${what}; using the default style` });
+    if (!cslPath) problem("not found");
+    else {
+      csl = yield* readText(cslPath);
+      // Many journals' .csl files only point at the style they share.
+      const parent = /<link\b[^>]*\brel="independent-parent"[^>]*>/.exec(csl)?.[0].match(/\bhref="([^"]*)"/)?.[1];
+      if (parent) {
+        problem(`only refers to another style (download ${parent} instead)`);
+        csl = null;
+      }
+    }
+  }
+
+  // Includes are keyed by basename, project path and path relative to the
+  // deck, from least to most specific, so the exact file wins over another
+  // one of the same name. Between two files with the same name and only that
+  // to go by, the first one wins.
   const includes = new Map<string, string>();
   const wanted = includePaths(qmd);
   const wantedNames = new Set(wanted.map(nameOf));
@@ -140,12 +161,14 @@ function* gatherInputs(qmdPath: string): Gather<RenderInputs> {
     const path = yield* resolveExactly(ref, deckDir);
     if (path && path !== qmdPath && !includeFiles.includes(path)) includeFiles.push(path);
   }
-  for (const p of includeFiles) {
-    const text = yield* readText(p);
-    includes.set(p, text);
-    const fromDeck = relativeTo(deckDir, p);
-    if (!includes.has(fromDeck)) includes.set(fromDeck, text);
-    if (!includes.has(nameOf(p))) includes.set(nameOf(p), text);
+  const includeTexts: string[] = [];
+  for (const p of includeFiles) includeTexts.push(normalizeSource(yield* readText(p)));
+  includeFiles.forEach((p, i) => { if (!includes.has(nameOf(p))) includes.set(nameOf(p), includeTexts[i]); });
+  includeFiles.forEach((p, i) => includes.set(p, includeTexts[i]));
+  includeFiles.forEach((p, i) => includes.set(relativeTo(deckDir, p), includeTexts[i]));
+  for (const ref of wanted) {
+    const exact = includes.get(normalize(ref)); // `./_part.qmd`
+    if (exact !== undefined) includes.set(ref, exact);
   }
 
   // Images the deck mentions, and fonts the theme does. Reading and encoding
@@ -192,6 +215,7 @@ function* gatherInputs(qmdPath: string): Gather<RenderInputs> {
     stylesheet,
     stylesheetIsPrecompiled: themePath?.toLowerCase().endsWith(".css") ?? false,
     bib,
+    csl,
     assets,
     includes,
     diagnostics,

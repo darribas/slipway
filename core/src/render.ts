@@ -89,6 +89,7 @@ export function prepareRender(inputs: RenderInputs): PandocJob {
   const files: Record<string, string | Uint8Array> = {};
   if (css) files["theme.css"] = css;
   if (inputs.bib) files["references.bib"] = inputs.bib;
+  if (inputs.bib && inputs.csl) files["style.csl"] = inputs.csl;
 
   const options: Record<string, unknown> = {
     from: "markdown",
@@ -102,7 +103,9 @@ export function prepareRender(inputs: RenderInputs): PandocJob {
     variables: { theme: "white" },
     ...(css ? { css: ["theme.css"] } : {}),
     ...(inputs.bib ? { citeproc: true, bibliography: "references.bib" } : {}),
+    ...(files["style.csl"] ? { csl: "style.csl" } : {}),
   };
+  const declared = extractDeclarations(inputs.qmd);
 
   return {
     options,
@@ -110,11 +113,36 @@ export function prepareRender(inputs: RenderInputs): PandocJob {
     files,
     ctx: {
       css,
-      revealOverrides: extractDeclarations(inputs.qmd).revealjsOptions,
+      revealOverrides: declared.revealjsOptions,
+      bibDeclared: declared.bib != null,
       diagnostics,
       t0,
     },
   };
+}
+
+/**
+ * With a bibliography in play pandoc reads every `@word` as a citation, and
+ * turns an unknown one into "(word?)". That is right for `[@word]`, which can
+ * only be a citation, but a bare `@word` is as likely a social-media handle:
+ * put those back as written.
+ */
+function restoreHandles(html: string, source: string): { html: string; handles: Set<string> } {
+  const handles = new Set<string>();
+  const restored = html.replace(
+    /<span\s+class="citation"\s+data-cites="([^"\s]+)">[^<]{0,2}<strong>([^<]*)\?<\/strong>[^<]{0,2}<\/span>/g,
+    (match, key: string, shown: string) => {
+      if (key !== shown) return match;
+      const k = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      // Not the start of a longer key; in [brackets], unless those are a link's text.
+      const at = `@${k}(?![\\w:.#$%&+?<>~/-]*\\w)`;
+      const citation = new RegExp(`\\[[^\\[\\]]*${at}[^\\[\\]]*\\](?![(\\[{])|-${at}|${at}\\s*\\[`);
+      if (citation.test(source)) return match;
+      handles.add(key);
+      return `@${key}`;
+    },
+  );
+  return { html: restored, handles };
 }
 
 /**
@@ -126,6 +154,9 @@ export function finalizeRender(job: PandocJob, out: PandocOutput): RenderResult 
   // `diagnostics` adds the Sass messages collected before pandoc ran.
   const diagnostics: RenderDiagnostic[] = [...job.ctx.diagnostics];
   const warnings: string[] = [];
+  const { html: withHandles, handles } = job.files["references.bib"]
+    ? restoreHandles(out.stdout, job.stdin)
+    : { html: out.stdout, handles: new Set<string>() };
   for (const w of out.warnings) {
     let message: string;
     let severity: RenderDiagnostic["severity"] = "warning";
@@ -134,6 +165,13 @@ export function finalizeRender(job: PandocJob, out: PandocOutput): RenderResult 
       message = String((w as { pretty: unknown }).pretty);
       if ((w as { verbosity?: unknown }).verbosity === "INFO") severity = "info";
     } else message = JSON.stringify(w);
+    // `@darribas` in a deck that never asked for a bibliography isn't a
+    // missing citation; where there is one it may be a typo, so say it.
+    const missing = /^Citeproc: citation (\S+) not found$/.exec(message.trim());
+    if (missing && handles.has(missing[1])) {
+      if (!job.ctx.bibDeclared) severity = "info";
+      message = `${message} (shown as plain text: @${missing[1]})`;
+    }
     diagnostics.push({ severity, message });
     warnings.push(message);
   }
@@ -149,7 +187,7 @@ export function finalizeRender(job: PandocJob, out: PandocOutput): RenderResult 
   //   5. The user's `format.revealjs.*` options applied via Reveal.configure()
   //      after init, so boolean-false options like `controls: false` actually
   //      take effect (pandoc's template skips them).
-  let html = injectSandboxCompat(out.stdout);
+  let html = injectSandboxCompat(withHandles);
   html = inlineRevealAssets(html);
   html = inlineKatexAssets(html);
   html = inlineThemeCss(html, job.ctx.css);

@@ -29,6 +29,7 @@ import {
   rebaseChildPath,
   renderDeck,
   resolveDeclaredPath,
+  slideMap,
 } from "../src/index";
 import type { RenderInputs } from "../src/index";
 import { base64Encode, base64EncodePure } from "../src/host";
@@ -418,7 +419,7 @@ bibliography: refs.bib
 `;
     expect(extractDeclarations(qmd)).toEqual({
       theme: "weird/path.scss",
-      bib: "refs.bib",
+      bib: "refs.bib", csl: null,
       revealjsOptions: {},
     });
   });
@@ -440,7 +441,7 @@ bibliography: refs.bib
 `;
     expect(extractDeclarations(qmd)).toEqual({
       theme: "imago.scss",
-      bib: "refs.bib",
+      bib: "refs.bib", csl: null,
       revealjsOptions: {
         controls: false,
         controlsLayout: "bottom-right",
@@ -451,13 +452,13 @@ bibliography: refs.bib
   });
 
   test("missing frontmatter is fine", () => {
-    expect(extractDeclarations("# Hi\nbody\n")).toEqual({ theme: null, bib: null, revealjsOptions: {} });
+    expect(extractDeclarations("# Hi\nbody\n")).toEqual({ theme: null, bib: null, csl: null, revealjsOptions: {} });
   });
 
   test("malformed YAML doesn't throw", () => {
     expect(extractDeclarations("---\nthis: : : not yaml\n---\n")).toEqual({
       theme: null,
-      bib: null,
+      bib: null, csl: null,
       revealjsOptions: {},
     });
   });
@@ -823,6 +824,34 @@ describe("buildRenderInputs", () => {
     });
   });
 
+  test("an include's path picks the file, whatever else shares its name", async () => {
+    const inputs = await buildRenderInputs("talk/deck.qmd", memProjectFS({
+      "talk/deck.qmd": deck("") + "\n{{< include b/_intro.qmd >}}\n\n{{< include ./_intro.qmd >}}\n\n{{< include elsewhere/_only.qmd >}}\n",
+      "talk/a/_intro.qmd": "FROM-A", "talk/b/_intro.qmd": "FROM-B", "talk/_intro.qmd": "FROM-TALK",
+      "b/_intro.qmd": "FROM-ROOT-B", "x/_only.qmd": "FOUND-BY-NAME",
+    }));
+    const { stdin } = prepareRender(inputs);
+    expect(stdin).toMatch(/FROM-B\n\nFROM-TALK\n\nFOUND-BY-NAME/);
+    expect(stdin).not.toMatch(/FROM-A|ROOT/);
+    // The editor-sync map expands includes the same way.
+    const headings = new Map([["_i.qmd", "# one"], ["b/_i.qmd", "# one\n\n# two"]]);
+    expect(slideMap("{{< include b/_i.qmd >}}", headings)).toHaveLength(2);
+  });
+
+  test("Windows line endings, a byte-order mark and spaces after --- don't hide the frontmatter", async () => {
+    const lf = "---  \ntitle: T\ntheme: b.scss\nformat:\n  revealjs:\n    controls: false\n---\n\n{{< include _p.qmd >}}\n";
+    const inputs = await buildRenderInputs("deck.qmd", memProjectFS({
+      "deck.qmd": "\uFEFF" + lf.replace(/\n/g, "\r\n"), "_p.qmd": "a\r\nb\r\n", "a.scss": "/* a */", "b.scss": "/* b */",
+    }));
+    expect(inputs.stylesheet).toBe("/* b */");
+    const job = prepareRender(inputs);
+    expect(job.ctx.revealOverrides).toEqual({ controls: false });
+    expect(job.stdin).not.toContain("\r");
+    expect(job.stdin).not.toContain("theme:");
+    // Hand-built inputs get the same treatment.
+    expect(prepareRender({ ...inputs, qmd: lf.replace(/\n/g, "\r\n") }).stdin).toBe(job.stdin);
+  });
+
   test("a declared theme or bibliography file that isn't there is reported", async () => {
     const inputs = await buildRenderInputs("deck.qmd", memProjectFS({
       "deck.qmd": deck("theme: ../assets/gone.scss\nbibliography: gone.bib\n"), "only.scss": "/* only */",
@@ -853,6 +882,78 @@ describe("buildRenderInputs", () => {
     expect(["a/.git/x", ".#deck.qmd", "x/._a.scss", "node_modules/p"].every(paths.isIgnoredProjectPath)).toBe(true);
     expect(paths.isIgnoredProjectPath("a/b.qmd")).toBe(false);
   });
+});
+
+// ---------------------------------------------------------------------------
+// Frontmatter text, citation styles, @handles
+// ---------------------------------------------------------------------------
+
+describe("frontmatter and citations", () => {
+  const base = { stylesheet: "", stylesheetIsPrecompiled: false, bib: null, assets: new Map(), includes: new Map() };
+  const bib = "@book{smith, title={A Book}, author={Smith, Jo}, year={2020}}";
+  const body = (html: string) => html.slice(html.indexOf('<div class="slides">'), html.indexOf("reveal.js@^5/dist/reveal.js")).replace(/\s+/g, " ");
+  const csl = (extra = "") => `<?xml version="1.0" encoding="utf-8"?>
+<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0" default-locale="en-US">
+<info><title>Numbers</title><id>numbers</id>${extra}<updated>2020-01-01T00:00:00+00:00</updated></info>
+<citation><layout prefix="[" suffix="]" delimiter=","><text variable="citation-number"/></layout></citation>
+<bibliography><layout><text variable="title"/></layout></bibliography></style>`;
+
+  test("$$ and $& in a title survive", () => {
+    for (const title of ["cost $$x^2$$ here", "a $& b $1 c $` d"]) {
+      const { stdin } = prepareRender({ ...base, qmd: `---\ntitle: '${title}'\ntheme: x.scss\n---\n\n# Hi\n` });
+      expect(stdin).toBe(`---\ntitle: '${title}'\n---\n\n# Hi\n`);
+    }
+  });
+
+  const cite = async (yaml: string, files: Record<string, string>, text = "See [@smith].") =>
+    renderDeck(await loadPandoc(), await buildRenderInputs("deck.qmd", memProjectFS({
+      "deck.qmd": `---\ntitle: T\n${yaml}---\n\n# Hi\n\n${text}\n`, "refs.bib": bib, ...files,
+    })));
+
+  test("csl: is used, from beside the deck or through ../", async () => {
+    const plain = await cite("bibliography: refs.bib\n", {});
+    expect(body(plain.html)).toContain("(Smith 2020)");
+    for (const [ref, path] of [["num.csl", "num.csl"], ["../styles/num.csl", "../styles/num.csl"], ["../gone/num.csl", "assets/num.csl"]]) {
+      const styled = await cite(`bibliography: refs.bib\ncsl: ${ref}\n`, { [path]: csl() });
+      expect(styled.ok, ref).toBe(true);
+      expect(body(styled.html), ref).toContain("[1]");
+    }
+    // Without a bibliography there is nothing to style.
+    const noBib = await renderDeck(await loadPandoc(), { ...base, qmd: "---\ncsl: num.csl\n---\n\n# Hi\n", csl: csl() });
+    expect(noBib.ok).toBe(true);
+  }, 60_000);
+
+  test("a missing csl, or one that only points at another style, warns and falls back", async () => {
+    const missing = await cite("bibliography: refs.bib\ncsl: apa.csl\n", {});
+    expect(missing.ok).toBe(true);
+    expect(body(missing.html)).toContain("(Smith 2020)");
+    expect(missing.diagnostics).toContainEqual({ severity: "warning", message: 'citation style "apa.csl" not found; using the default style' });
+    const dependent = await cite("bibliography: refs.bib\ncsl: j.csl\n", {
+      "j.csl": csl('<link href="http://www.zotero.org/styles/apa" rel="independent-parent"/>'),
+    });
+    expect(dependent.ok).toBe(true);
+    expect(dependent.diagnostics.some((d) => d.severity === "warning" && d.message.includes("download http://www.zotero.org/styles/apa"))).toBe(true);
+  }, 60_000);
+
+  test("a bare @handle that isn't in the bibliography stays as written; [@missing] is still flagged", async () => {
+    const text = "Hi @darribas, @smith and `@code`. But [see @nope], @nope and @lost [p. 3]. Follow [me, @linked](https://example.org) or @lin.";
+    const declared = await cite("bibliography: refs.bib\n", {}, text);
+    const html = body(declared.html);
+    expect(html).toContain("Hi @darribas, ");
+    expect(html).toContain("Smith (2020)");
+    expect(html).toContain("<strong>nope?</strong>");
+    expect(html).toContain("<strong>lost?</strong>");
+    expect(html).toContain('<a href="https://example.org">me, @linked</a> or @lin.');
+    const about = (r: typeof declared, key: string) => r.diagnostics.find((d) => d.message.includes(`citation ${key} `));
+    expect(about(declared, "darribas")).toEqual({
+      severity: "warning", message: "Citeproc: citation darribas not found (shown as plain text: @darribas)",
+    });
+    expect(about(declared, "nope")!.severity).toBe("warning");
+    // The deck never asked for this bibliography: nothing to warn about.
+    const undeclared = await cite("", {}, text);
+    expect(body(undeclared.html)).toContain("Hi @darribas, ");
+    expect(about(undeclared, "darribas")!.severity).toBe("info");
+  }, 60_000);
 });
 
 // ---------------------------------------------------------------------------

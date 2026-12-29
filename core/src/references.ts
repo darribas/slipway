@@ -11,6 +11,11 @@ export function includePaths(qmd: string): string[] {
   return [...qmd.matchAll(INCLUDE_RE)].map((m) => m[1]);
 }
 
+/** The text an include shortcode's `path` stands for: that path if there is one, else a file of that name. */
+export function findInclude(includes: Map<string, string>, path: string): string | undefined {
+  return includes.get(path) ?? includes.get(path.split("/").pop()!);
+}
+
 /** `text` with its %XX sequences decoded, where they are valid UTF-8. */
 export function percentDecode(text: string): string {
   return text.replace(/(?:%[0-9a-f]{2})+/gi, (encoded) => {
