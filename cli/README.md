@@ -14,7 +14,7 @@ Needs Node.js 20 or newer. There is no registry package; install the tarball
 straight from the project site:
 
 ```sh
-npm install -g https://darribas.github.io/slipway/cli/slipway-cli-0.1.0.tgz
+npm install -g https://darribas.github.io/slipway/cli/slipway-cli-0.2.0.tgz
 ```
 
 The tarball is about 16 MB (it carries `pandoc.wasm`, 56 MB unpacked) and has
@@ -31,11 +31,14 @@ the project's [GitHub Releases](https://github.com/darribas/slipway/releases)
 slipway render deck.qmd                 # writes deck.html next to deck.qmd
 slipway render deck.qmd -o out.html
 slipway render slides/deck.qmd --root . # project root = current folder
-slipway render deck.qmd --print         # print variant, for "Save as PDF"
+slipway render deck.qmd --print         # writes deck-print.html, for "Save as PDF"
 slipway --version
 ```
 
 From Vim: `:!slipway render %`
+
+`-o` only accepts `.html` files, so it can't overwrite a deck, and it creates
+folders that don't exist yet.
 
 ### Project root
 

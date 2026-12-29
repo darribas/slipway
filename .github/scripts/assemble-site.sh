@@ -9,7 +9,10 @@
 #                a-Shell on iPad: slipway-ashell.js + pandoc.wasm, and
 #                README.md (from cli/README-ashell.md: install / update /
 #                uninstall, kept plain so it reads well with `cat`), plus
-#                new-deck.sh (starts a deck folder with a bundled theme)
+#                new-deck.sh (starts a deck folder with a bundled theme),
+#                install.sh (installs and updates all of this) and
+#                pandoc.wasm.sha256, by which it knows whether to fetch the
+#                56 MB wasm again
 #
 # The two sub-paths are permanent addresses: VS Code for the Web re-fetches
 # the extension from /vscode/ on every launch, so moving it uninstalls it for
@@ -56,7 +59,9 @@ VERSION="$(node -p "require('$ROOT/cli/package.json').version")"
 # 4. The a-Shell adapter: the script and the wasm it loads from beside itself.
 cp "$ROOT/cli/dist/slipway-ashell.js" "$ROOT/cli/dist/pandoc.wasm" "$OUT/cli/"
 cp "$ROOT/cli/README-ashell.md" "$OUT/cli/README.md"
-cp "$ROOT/cli/new-deck.sh" "$OUT/cli/"
+cp "$ROOT/cli/new-deck.sh" "$ROOT/cli/install.sh" "$OUT/cli/"
+node -e 'const h=require("crypto").createHash("sha256");h.update(require("fs").readFileSync(process.argv[1]));console.log(h.digest("hex"))' \
+  "$OUT/cli/pandoc.wasm" > "$OUT/cli/pandoc.wasm.sha256"
 
 cat > "$OUT/cli/index.html" <<HTML
 <!doctype html>
@@ -70,10 +75,9 @@ cat > "$OUT/cli/index.html" <<HTML
 <p>Current version: <a href="$TARBALL">$TARBALL</a>.
 Documentation: <a href="https://github.com/darribas/slipway/tree/main/cli#readme">cli/README.md</a>.</p>
 <h2>a-Shell (iPad / iPhone)</h2>
-<pre>mkdir -p ~/Documents/bin &amp;&amp; cd ~/Documents/bin
-curl -L -O https://darribas.github.io/slipway/cli/slipway-ashell.js
-curl -L -O https://darribas.github.io/slipway/cli/pandoc.wasm</pre>
-<p>Then <code>jsc ~/Documents/bin/slipway-ashell.js render deck.qmd</code>. The second download is 56 MB.</p>
+<pre>curl -L -O https://darribas.github.io/slipway/cli/install.sh
+sh install.sh</pre>
+<p>Then <code>jsc ~/Documents/bin/slipway-ashell.js render deck.qmd</code>. It downloads about 57 MB. Run <code>sh ~/Documents/bin/slipway-update.sh</code> to update.</p>
 <p>To start a new deck folder with a bundled theme (Travelogue, Imago or Journal), its fonts and a showcase deck:</p>
 <pre>curl -L -O https://darribas.github.io/slipway/cli/new-deck.sh
 sh new-deck.sh mytalk travelogue</pre>
