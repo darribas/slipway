@@ -1,6 +1,6 @@
 {
   "name": "slipway-cli",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Render Quarto-flavoured reveal.js decks (.qmd) to a single self-contained HTML file, fully offline. Same renderer as the Slipway PWA.",
   "license": "MIT",
   "homepage": "https://darribas.github.io/slipway/",

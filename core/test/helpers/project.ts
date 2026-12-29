@@ -61,7 +61,7 @@ export function loadProjectInputs(
 }
 
 /** The synchronous twin of dirProjectFS. */
-export function dirProjectFSSync(root: string): ProjectFSSync {
+export function dirProjectFSSync(root: string, overlay: Record<string, string> = {}): ProjectFSSync {
   const walkSync = (rel: string, out: string[]): string[] => {
     for (const name of readdirSync(join(root, rel))) {
       const p = rel ? `${rel}/${name}` : name;
@@ -71,8 +71,8 @@ export function dirProjectFSSync(root: string): ProjectFSSync {
     return out;
   };
   return {
-    listFiles: () => walkSync("", []).sort(),
-    readText: (p) => readFileSync(join(root, p), "utf8"),
+    listFiles: () => [...new Set([...walkSync("", []), ...Object.keys(overlay)])].sort(),
+    readText: (p) => overlay[p] ?? readFileSync(join(root, p), "utf8"),
     readBytes: (p) => new Uint8Array(readFileSync(join(root, p))),
   };
 }

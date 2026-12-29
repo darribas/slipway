@@ -3,7 +3,7 @@
 // imports: only standard JS, TextEncoder/TextDecoder and (for pandoc)
 // WebAssembly.
 
-export { pandocEngine, quartoEngine } from "./engine";
+export { pandocEngine, quartoEngine, renderQuartoSync } from "./engine";
 export type { Engine } from "./engine";
 export { finalizeRender, prepareRender, renderDeck, renderDeckSync } from "./render";
 export { buildPrintVariant } from "./print";
@@ -35,7 +35,9 @@ export type {
   PandocOutput,
   ProjectFile,
   QuartoInstance,
+  QuartoInstanceSync,
   QuartoMessage,
+  QuartoReply,
   RenderDiagnostic,
   RenderInputs,
   RenderResult,

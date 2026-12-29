@@ -72,22 +72,22 @@ type FileRequest =
   | { op: "isFile"; path: string }
   | { op: "text"; path: string }
   | { op: "bytes"; path: string };
-type Gather<T> = Generator<FileRequest, T, unknown>;
+export type Gather<T> = Generator<FileRequest, T, unknown>;
 
-function* listFiles(): Gather<string[]> {
+export function* listFiles(): Gather<string[]> {
   return (yield { op: "list" }) as string[];
 }
-function* isFile(path: string): Gather<boolean> {
+export function* isFile(path: string): Gather<boolean> {
   return (yield { op: "isFile", path }) as boolean;
 }
-function* readText(path: string): Gather<string> {
+export function* readText(path: string): Gather<string> {
   return (yield { op: "text", path }) as string;
 }
 function* readBytes(path: string): Gather<Uint8Array> {
   return (yield { op: "bytes", path }) as Uint8Array;
 }
 
-function* gatherInputs(qmdPath: string): Gather<RenderInputs> {
+export function* gatherInputs(qmdPath: string): Gather<RenderInputs> {
   const qmd = normalizeSource(yield* readText(qmdPath));
   const all = yield* listFiles();
   const listed = new Set(all);
@@ -220,18 +220,12 @@ function* gatherInputs(qmdPath: string): Gather<RenderInputs> {
   };
 }
 
-/**
- * Resolve a deck path into the bundle of files needed for rendering: the .qmd
- * itself, the project's theme stylesheet (.scss preferred; .css accepted as
- * already-compiled), the bib, and the images, fonts and includes it uses.
- * Only files the deck or its theme mentions are read.
- */
-export async function buildRenderInputs(qmdPath: string, fs: ProjectFS): Promise<RenderInputs> {
-  const gather = gatherInputs(qmdPath);
-  let step = gather.next();
+/** Run a gathering generator against a project. */
+export async function gather<T>(steps: Gather<T>, fs: ProjectFS): Promise<T> {
+  let step = steps.next();
   while (!step.done) {
     const want = step.value;
-    step = gather.next(
+    step = steps.next(
       want.op === "list" ? await fs.listFiles()
       : want.op === "isFile" ? (await fs.isFile?.(want.path)) ?? false
       : want.op === "text" ? await fs.readText(want.path)
@@ -241,13 +235,12 @@ export async function buildRenderInputs(qmdPath: string, fs: ProjectFS): Promise
   return step.value;
 }
 
-/** buildRenderInputs for a synchronous file system. Same rules, same result. */
-export function buildRenderInputsSync(qmdPath: string, fs: ProjectFSSync): RenderInputs {
-  const gather = gatherInputs(qmdPath);
-  let step = gather.next();
+/** gather() for a synchronous file system. */
+export function gatherSync<T>(steps: Gather<T>, fs: ProjectFSSync): T {
+  let step = steps.next();
   while (!step.done) {
     const want = step.value;
-    step = gather.next(
+    step = steps.next(
       want.op === "list" ? fs.listFiles()
       : want.op === "isFile" ? fs.isFile?.(want.path) ?? false
       : want.op === "text" ? fs.readText(want.path)
@@ -255,4 +248,19 @@ export function buildRenderInputsSync(qmdPath: string, fs: ProjectFSSync): Rende
     );
   }
   return step.value;
+}
+
+/**
+ * Resolve a deck path into the bundle of files needed for rendering: the .qmd
+ * itself, the project's theme stylesheet (.scss preferred; .css accepted as
+ * already-compiled), the bib, and the images, fonts and includes it uses.
+ * Only files the deck or its theme mentions are read.
+ */
+export function buildRenderInputs(qmdPath: string, fs: ProjectFS): Promise<RenderInputs> {
+  return gather(gatherInputs(qmdPath), fs);
+}
+
+/** buildRenderInputs for a synchronous file system. Same rules, same result. */
+export function buildRenderInputsSync(qmdPath: string, fs: ProjectFSSync): RenderInputs {
+  return gatherSync(gatherInputs(qmdPath), fs);
 }

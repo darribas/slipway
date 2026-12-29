@@ -34,6 +34,7 @@ const SCRIPT_PATH = join(DIST, "slipway-ashell.js");
 const SCRIPT = readFileSync(SCRIPT_PATH, "utf8");
 const VERSION = JSON.parse(readFileSync(resolve(HERE, "../package.json"), "utf8")).version;
 const GOLDENS = JSON.parse(readFileSync(resolve(HERE, "../../core/test/goldens/goldens.json"), "utf8"));
+const QUARTO_GOLDENS = JSON.parse(readFileSync(resolve(HERE, "../../core/test/goldens/quarto.json"), "utf8"));
 const BROWSER = process.env.SLIPWAY_BROWSER || "webkit";
 const sha = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
 
@@ -144,6 +145,24 @@ describe(`slipway-ashell.js in ${BROWSER}`, () => {
     const proj = tempCopy(demoProject());
     assert.equal(await run(proj, "render", "demos/imago-showcase.qmd"), "Output created: demos/imago-showcase.html");
     assert.equal(sha(join(proj, "demos/imago-showcase.html")), GOLDENS["demo-imago-showcase"].sha256);
+  });
+
+  // Only when the engine has been built (quarto/build.sh); the Quarto engine
+  // workflow builds it and insists.
+  const skip = !existsSync(join(DIST, "quarto/quarto.wasm")) && !process.env.SLIPWAY_REQUIRE_QUARTO;
+  test("-e quarto: the real engine starts and matches its golden; the next render reuses it", { skip }, async () => {
+    const proj = tempCopy(demoProject());
+    const deck = "demos/travelogue-showcase.qmd";
+    assert.match(await run(proj, "render", deck, "-e", "quarto"), /^slipway: loading quarto.*\nwarning: [^\n]*\nOutput created: demos\/travelogue-showcase\.html$/s);
+    assert.equal(sha(join(proj, "demos/travelogue-showcase.html")), QUARTO_GOLDENS[deck].sha256);
+    const started = Date.now();
+    assert.match(await run(proj, "render", deck, "-e", "quarto"), /^warning: [^\n]*\nOutput created/);
+    assert.ok(Date.now() - started < 5_000, `took ${Date.now() - started} ms`);
+    // The page's own promises still work: they are only replaced inside the engine.
+    assert.equal(await page.evaluate(() => Promise.resolve(1).then((x) => x + 1)), 2);
+    writeFileSync(join(proj, "bad.qmd"), "---\nformat: revealjs\n---\n\n::: {.x\n\nfoo\n");
+    assert.match(await run(proj, "render", "bad.qmd", "-e", "quarto"), /bad\.qmd:5/);
+    assert.equal(existsSync(join(proj, "bad.html")), false);
   });
 
   test("a Sass error is printed and writes nothing", async () => {

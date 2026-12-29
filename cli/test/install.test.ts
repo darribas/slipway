@@ -23,6 +23,7 @@ function tempDir(): string {
 
 function setup() {
   const site = tempDir();
+  const engineSite = tempDir();
   const home = tempDir();
   mkdirSync(join(home, "Documents"));
   const publish = (js: string, wasm: string) => {
@@ -32,10 +33,13 @@ function setup() {
     writeFileSync(join(site, "pandoc.wasm.sha256"), `sha-of-${wasm}\n`);
     copyFileSync(SCRIPT, join(site, "install.sh"));
   };
-  const env = { PATH: process.env.PATH!, HOME: home, SLIPWAY_SITE: pathToFileURL(site).href };
+  const publishEngine = (version: string) => {
+    for (const name of ["quarto.wasm", "quarto-sync.js", "quarto.version"]) writeFileSync(join(engineSite, name), `${name} ${version}`);
+  };
+  const env = { PATH: process.env.PATH!, HOME: home, SLIPWAY_SITE: pathToFileURL(site).href, SLIPWAY_ENGINE_SITE: pathToFileURL(engineSite).href };
   const bin = join(home, "Documents/bin");
   return {
-    site, bin, publish,
+    site, engineSite, bin, publish, publishEngine,
     profile: join(home, "Documents/.profile"),
     sh: (script: string, ...args: string[]) => run("sh", [script, ...args], { env, cwd: home }),
     read: (name: string) => readFileSync(join(bin, name), "utf8"),
@@ -81,12 +85,38 @@ describe("install.sh", () => {
     expect(readdirSync(s.bin).filter((f) => f.endsWith(".part"))).toEqual([]);
   });
 
+  test("`quarto` adds the engine; later updates keep it current without being asked", async () => {
+    const s = setup();
+    s.publish("js1", "wasm1");
+    s.publishEngine("1");
+    await s.sh(SCRIPT);
+    expect(existsSync(join(s.bin, "quarto"))).toBe(false);
+    await s.sh(join(s.bin, "slipway-update.sh"), "quarto");
+    expect(readdirSync(join(s.bin, "quarto")).sort()).toEqual(["quarto-sync.js", "quarto.version", "quarto.wasm"]);
+
+    const inode = statSync(join(s.bin, "quarto/quarto.wasm")).ino;
+    expect((await s.sh(join(s.bin, "slipway-update.sh"))).stdout).toContain("Quarto engine is up to date");
+    expect(statSync(join(s.bin, "quarto/quarto.wasm")).ino).toBe(inode);
+
+    // A download that breaks off leaves the old engine whole, and is retried.
+    s.publishEngine("2");
+    rmSync(join(s.engineSite, "quarto.wasm"));
+    await expect(s.sh(join(s.bin, "slipway-update.sh"))).rejects.toMatchObject({ stdout: expect.stringContaining("engine was not changed") });
+    expect(s.read("quarto/quarto.wasm")).toBe("quarto.wasm 1");
+    expect(s.read("quarto/quarto-sync.js")).toBe("quarto-sync.js 1");
+    s.publishEngine("2");
+    await s.sh(join(s.bin, "slipway-update.sh"));
+    expect(s.read("quarto/quarto.wasm")).toBe("quarto.wasm 2");
+    expect(readdirSync(join(s.bin, "quarto")).filter((f) => f.endsWith(".part"))).toEqual([]);
+  });
+
   test("`alias` adds the short command once; anything else is a usage error", async () => {
     const s = setup();
     s.publish("js1", "wasm1");
     writeFileSync(s.profile, "export EDITOR=vim\n");
+    s.publishEngine("1");
     await s.sh(SCRIPT, "alias");
-    await s.sh(SCRIPT, "alias");
+    await s.sh(SCRIPT, "quarto", "alias");
     expect(readFileSync(s.profile, "utf8")).toBe(`export EDITOR=vim\nalias slipway='jsc ${s.bin}/slipway-ashell.js'\n`);
     await expect(s.sh(SCRIPT, "bogus")).rejects.toMatchObject({ code: 1, stdout: expect.stringContaining("usage:") });
   });

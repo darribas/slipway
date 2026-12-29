@@ -8,10 +8,10 @@ import { extractDeclarations } from "./frontmatter";
 import { now } from "./host";
 import { fontUris, injectSandboxCompat, inlineFontUrls } from "./inline-assets";
 import { dirname, normalize } from "./paths";
-import { buildRenderInputs } from "./project";
-import type { ProjectFS } from "./project";
+import { buildRenderInputs, gather, gatherInputs, gatherSync, isFile, listFiles, readText } from "./project";
+import type { Gather, ProjectFS, ProjectFSSync } from "./project";
 import { renderDeck } from "./render";
-import type { PandocInstance, QuartoInstance, QuartoMessage, RenderDiagnostic, RenderResult } from "./types";
+import type { PandocInstance, QuartoInstance, QuartoInstanceSync, QuartoMessage, QuartoReply, RenderDiagnostic, RenderResult } from "./types";
 
 export interface Engine {
   readonly name: "pandoc" | "quarto";
@@ -33,53 +33,71 @@ const PROJECT = "/project";
 // writes their paths into the HTML, and they are embedded there afterwards.
 const SOURCE_FILE = /\.(?:qmd|md|markdown|ya?ml|scss|sass|css|bib|csl|json|lua|html?)$/i;
 
+interface QuartoSources {
+  /** What to write into q2's file system, by absolute path. */
+  files: Map<string, string>;
+  /** Fonts, images and videos to embed afterwards. */
+  assets: Map<string, Uint8Array>;
+}
+
+function* gatherSources(path: string): Gather<QuartoSources> {
+  const { assets } = yield* gatherInputs(path);
+  const files = new Map<string, string>();
+  for (const file of yield* listFiles()) {
+    if (SOURCE_FILE.test(file)) files.set(`${PROJECT}/${file}`, yield* readText(file));
+  }
+  // Files the deck declares from outside the project folder.
+  const { theme, bib, csl } = extractDeclarations(yield* readText(path));
+  for (const ref of [theme, bib, csl]) {
+    const file = ref ? normalize(`${dirname(path)}/${ref}`) : "";
+    if (file.startsWith("../") && (yield* isFile(file))) files.set(normalize(`${PROJECT}/${file}`), yield* readText(file));
+  }
+  return { files, assets };
+}
+
+function load(quarto: Omit<QuartoInstance, "render">, { files }: QuartoSources): void {
+  quarto.clear();
+  for (const [path, text] of files) quarto.write(path, text);
+  // Quarto's default for math is a script from a CDN; MathML needs nothing.
+  quarto.setMetadata("html-math-method: mathml");
+}
+
+/** From q2's reply to one self-contained document. */
+function finish(quarto: Omit<QuartoInstance, "render">, out: QuartoReply, { assets }: QuartoSources, t0: number): RenderResult {
+  const diagnostics = (out.warnings ?? []).map(toDiagnostic);
+  const result = (html: string, stderr: string): RenderResult => ({
+    html, warnings: diagnostics.map((d) => d.message), diagnostics, stderr, ok: !stderr, durationMs: now() - t0,
+  });
+  if (!out.success || out.html == null) {
+    return result("", (out.error ?? "error: quarto produced no output").replaceAll(`${PROJECT}/`, ""));
+  }
+  if (out.format !== "revealjs") {
+    return result("", `error: the deck's format is "${out.format}"; slides need "format: revealjs" in its frontmatter`);
+  }
+  const media = embedMedia(inlineLinkedFiles(out.html, quarto, fontUris(assets)), assets);
+  diagnostics.push(...media.diagnostics);
+  return result(injectSandboxCompat(media.html), "");
+}
+
 /** Quarto 2. `quarto` comes from createQuartoInstance() in quarto/dist/quarto.mjs. */
 export function quartoEngine(quarto: QuartoInstance): Engine {
   return {
     name: "quarto",
     async render(path, fs) {
       const t0 = now();
-      const { assets } = await buildRenderInputs(path, fs);
-
-      quarto.clear();
-      for (const file of await fs.listFiles()) {
-        if (SOURCE_FILE.test(file)) quarto.write(`${PROJECT}/${file}`, await fs.readText(file));
-      }
-      // Files the deck declares from outside the project folder.
-      const { theme, bib, csl } = extractDeclarations(await fs.readText(path));
-      for (const ref of [theme, bib, csl]) {
-        const file = ref ? normalize(`${dirname(path)}/${ref}`) : "";
-        if (file.startsWith("../") && (await fs.isFile?.(file))) {
-          quarto.write(normalize(`${PROJECT}/${file}`), await fs.readText(file));
-        }
-      }
-      // Quarto's default for math is a script from a CDN; MathML needs nothing.
-      quarto.setMetadata("html-math-method: mathml");
-
-      const out = await quarto.render(`${PROJECT}/${path}`);
-      const diagnostics = (out.warnings ?? []).map(toDiagnostic);
-      const failed = (stderr: string): RenderResult => ({
-        html: "", warnings: diagnostics.map((d) => d.message), diagnostics, stderr, ok: false, durationMs: now() - t0,
-      });
-      if (!out.success || out.html == null) {
-        return failed((out.error ?? "error: quarto produced no output").replaceAll(`${PROJECT}/`, ""));
-      }
-      if (out.format !== "revealjs") {
-        return failed(`error: the deck's format is "${out.format}"; slides need "format: revealjs" in its frontmatter`);
-      }
-
-      const media = embedMedia(inlineLinkedFiles(out.html, quarto, fontUris(assets)), assets);
-      diagnostics.push(...media.diagnostics);
-      return {
-        html: injectSandboxCompat(media.html),
-        warnings: diagnostics.map((d) => d.message),
-        diagnostics,
-        stderr: "",
-        ok: true,
-        durationMs: now() - t0,
-      };
+      const sources = await gather(gatherSources(path), fs);
+      load(quarto, sources);
+      return finish(quarto, await quarto.render(`${PROJECT}/${path}`), sources, t0);
     },
   };
+}
+
+/** The Quarto engine without promises, for a-Shell. `quarto` comes from quarto/dist/quarto-sync.js. */
+export function renderQuartoSync(quarto: QuartoInstanceSync, path: string, fs: ProjectFSSync): RenderResult {
+  const t0 = now();
+  const sources = gatherSync(gatherSources(path), fs);
+  load(quarto, sources);
+  return finish(quarto, quarto.render(`${PROJECT}/${path}`), sources, t0);
 }
 
 function toDiagnostic(w: QuartoMessage): RenderDiagnostic {
@@ -90,7 +108,7 @@ function toDiagnostic(w: QuartoMessage): RenderDiagnostic {
 }
 
 /** Put the stylesheets and scripts q2 generated, which its HTML links to by path, into the document. */
-function inlineLinkedFiles(html: string, quarto: QuartoInstance, fonts: Map<string, string>): string {
+function inlineLinkedFiles(html: string, quarto: Pick<QuartoInstance, "read">, fonts: Map<string, string>): string {
   return html
     .replace(/<link rel="stylesheet" href="(\/\.quarto\/[^"]+)"[^>]*>/g, (tag, path: string) => {
       const css = quarto.read(path);

@@ -214,11 +214,34 @@ describe("slipway-ashell.js — same HTML as every other surface", () => {
     expect(window.run(proj).printed).toContain("slipway render <deck.qmd>");
   });
 
-  test("-e quarto is refused, not ignored", () => {
-    const proj = tempCopy(DEMO);
-    const { printed, done } = window.run(proj, "render", "demos/slide.qmd", "-e", "quarto");
-    expect(done).toBe(false);
-    expect(printed).toContain("the quarto engine does not run in a-Shell yet");
+  // The real engine runs in test-webkit/; here a stand-in with the same interface.
+  test("-e quarto: loads the engine once, renders with it, and drops it if it crashes", () => {
+    const proj = tempCopy();
+    writeFileSync(join(proj, "deck.qmd"), "---\nformat: revealjs\n---\n\n## One\n");
+    const w = ashellWindow(proj);
+    expect(w.run(proj, "render", "deck.qmd", "-e", "quarto").printed).toMatch(
+      /^error: quarto\.wasm not found .*slipway-update\.sh quarto$/,
+    );
+
+    mkdirSync(join(proj, "quarto"));
+    writeFileSync(join(proj, "quarto/quarto.wasm"), new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 2, 3]));
+    writeFileSync(join(proj, "quarto/quarto-sync.js"), `var quarto = { createQuartoInstanceSync(wasm, sass) {
+      const files = new Map();
+      return {
+        clear() { files.clear(); }, write(p, d) { files.set(p, d); }, read() { return null; }, setMetadata() {},
+        render(p) {
+          if (files.get(p).includes("CRASH")) throw new Error("unreachable");
+          return { success: true, format: "revealjs", html: "<!--" + [wasm.length, typeof sass.compileString, p].join("|") + "-->" };
+        },
+      };
+    } }; return quarto;`);
+    expect(w.run(proj, "render", "deck.qmd", "-e", "quarto").printed).toMatch(/^slipway: loading quarto.*\nOutput created: deck\.html$/);
+    expect(readFileSync(join(proj, "deck.html"), "utf8")).toContain("<!--7|function|/project/deck.qmd-->");
+    expect(w.run(proj, "render", "deck.qmd", "-e", "quarto").printed).toBe("Output created: deck.html");
+
+    writeFileSync(join(proj, "bad.qmd"), "CRASH");
+    expect(w.run(proj, "render", "bad.qmd", "-e", "quarto").printed).toBe("error: unreachable");
+    expect(w.run(proj, "render", "deck.qmd", "-e", "quarto").printed).toMatch(/^slipway: loading quarto/);
   });
 
   test("no regular expression older iPads can't read", () => {

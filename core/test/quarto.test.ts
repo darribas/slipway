@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, describe, expect, test } from "vitest";
 
-import { quartoEngine, sass } from "../src/index";
-import type { Engine, QuartoInstance } from "../src/index";
-import { dirProjectFS, memProjectFS } from "./helpers/project";
+import { quartoEngine, renderQuartoSync, sass } from "../src/index";
+import type { Engine, QuartoInstance, QuartoInstanceSync } from "../src/index";
+import { dirProjectFS, dirProjectFSSync, memProjectFS } from "./helpers/project";
 import { demoProject } from "../../themes/install.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -129,6 +129,22 @@ describe.skipIf(!built)("Quarto engine — real renders", async () => {
       if (!process.env.UPDATE_GOLDENS) expect(seen[path]).toEqual(recorded[path]);
     }, 60_000);
   }
+
+  // What a-Shell runs: the other bundle, in one blocking call.
+  test("the synchronous bundle gives the same HTML and the same errors", () => {
+    const glue = readFileSync(resolve(DIST, "quarto-sync.js"), "utf8");
+    const { createQuartoInstanceSync } = new Function(glue)() as {
+      createQuartoInstanceSync(wasm: Uint8Array, hostSass: typeof sass): QuartoInstanceSync;
+    };
+    const quarto = createQuartoInstanceSync(readFileSync(resolve(DIST, "quarto.wasm")), sass);
+    for (const [path, overlay] of Object.entries(decks)) {
+      const { html, stderr } = renderQuartoSync(quarto, path, dirProjectFSSync(DEMO, overlay));
+      expect(stderr).toBe("");
+      expect(createHash("sha256").update(html).digest("hex"), path).toBe(seen[path].sha256);
+    }
+    const bad = { "bad.qmd": "---\nformat:\n  revealjs:\n    theme: gone.scss\n---\n" };
+    expect(renderQuartoSync(quarto, "bad.qmd", dirProjectFSSync(DEMO, bad)).stderr).toMatch(/gone\.scss/);
+  }, 60_000);
 
   test("math is MathML and the theme's fonts are embedded", async () => {
     const { html } = await engine.render("journal.qmd", dirProjectFS(DEMO, decks["journal.qmd"]));

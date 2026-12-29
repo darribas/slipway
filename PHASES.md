@@ -1183,6 +1183,17 @@ CLI 0.8.0.
 - **`quarto/README.md`**: how to move to a newer q2, what in our code depends on q2's internals, and which q2 changes would let us delete code. The engine workflow now uploads the engine before its tests, because on a new q2 those fail until the hashes are recorded.
 - **a-Shell**: q2 can be driven synchronously after all, by replacing `Promise` inside the bundle; the showcase decks came out identical. What is left is written down there. Not built yet.
 
+### Increment 53: the Quarto engine in a-Shell
+
+- **`-e quarto` in a-Shell.** `jsc` needs a script to be done when its last line is, and q2's render is asynchronous. A second bundle of the engine, `quarto-sync.js`, brings its own `Promise`, whose callbacks run from a queue that is emptied on the spot, so a render finishes within one call. Same HTML as the normal engine for all four recorded decks.
+- **Core** gained `renderQuartoSync`. Both ways of rendering share everything but the two calls that wait; the generator that already did this for pandoc's inputs (`project.ts`) now also gathers q2's.
+- **The adapter** loads the engine from a `quarto` folder next to the script and keeps it in the window, as it does pandoc. If a render crashes inside q2, the instance is dropped and the next run starts a fresh one.
+- **Download.** `install.sh quarto` (or `slipway-update.sh quarto`) fetches the 45 MB engine; after that every update includes it, and skips it when it hasn't changed. It comes from a GitHub release, `quarto-engine`, which the *Quarto engine* workflow fills on `main`. Not the Pages site: a deploy would then depend on a q2 build of a quarter of an hour. The desktop CLI's README uses the same address, so it no longer points at artifacts that expire.
+- **Tests:** a stand-in engine in `cli/test/ashell.test.ts`, the real one through the built script in WebKit (*Quarto engine* workflow), and an artifact to try the same on an iPad before merging.
+- Not known yet: loading time and memory on a real iPad.
+
+CLI 0.9.0.
+
 ## Repo cleanup (deferred)
 
 Small tidy-ups to land at the next natural stopping point — none are blocking, all are bookkeeping. (`phase0/` removal and KaTeX inlining were cleared — see increments 25 and 22.)

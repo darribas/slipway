@@ -238,7 +238,7 @@ describe("-e / --engine", () => {
     expect(code).toBe(EXIT_RENDER_ERROR);
     expect(stderr).toMatch(/quarto engine is not installed.*no-quarto.*slipway guide quarto/);
     expect(existsSync(join(proj, "deck.html"))).toBe(false);
-    expect(guide(README, "quarto")).toContain("quarto.wasm");
+    expect(guide(README, "quarto")).toContain("SLIPWAY_QUARTO");
   });
 
   test("an unknown engine is a usage error", async () => {

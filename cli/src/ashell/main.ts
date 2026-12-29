@@ -30,8 +30,10 @@ import {
   createPandocInstanceSync,
   paths,
   renderDeckSync,
+  renderQuartoSync,
+  sass,
 } from "@slipway/core";
-import type { PandocInstanceSync, ProjectFSSync } from "@slipway/core";
+import type { ProjectFSSync, QuartoInstanceSync, RenderResult } from "@slipway/core";
 
 import pkg from "../../package.json";
 import { UsageError, USAGE, checkOutput, defaultOutputName, parseRenderArgs } from "../args";
@@ -93,53 +95,98 @@ function jscProjectFS(root: string): ProjectFSSync {
   };
 }
 
+/** The folder this script is in. */
+function scriptDir(cwd: string): string | undefined {
+  const script = typeof process !== "undefined" && process.argv && process.argv[1];
+  return script ? dirname(resolvePath(cwd, script, env.HOME)) : undefined;
+}
+
+/** The first of `candidates` that is a file. */
+function findFile(name: string, candidates: Array<string | undefined>, hint: string): string {
+  const paths = candidates.filter((p): p is string => !!p);
+  for (const path of paths) if (jsc.isFile(path)) return path;
+  throw new Error(`${name} not found (looked in: ${paths.join(", ")}). ${hint}`);
+}
+
+function readWasm(path: string): Uint8Array {
+  const size = jsc.getFileSize(path);
+  const bytes = base64ToBytes(jsc.readFileBase64(path));
+  if (bytes.length !== size || bytes[0] !== 0x00 || bytes[1] !== 0x61 || bytes[2] !== 0x73 || bytes[3] !== 0x6d) {
+    throw new Error(`${path} did not load intact (${bytes.length} of ${size} bytes)`);
+  }
+  return bytes;
+}
+
+const QUARTO_KEY = "__slipwayQuarto";
+
 interface Cached {
   version: string;
   wasmPath: string;
   wasmSize: number;
-  pandoc: PandocInstanceSync;
-}
-const CACHE_KEY = "__slipwayPandoc";
-
-function findWasm(cwd: string): string {
-  const script = typeof process !== "undefined" && process.argv && process.argv[1];
-  const candidates = [
-    env.SLIPWAY_PANDOC_WASM,
-    script ? `${dirname(resolvePath(cwd, script, env.HOME))}/pandoc.wasm` : undefined,
-    env.HOME ? `${env.HOME}/Documents/bin/pandoc.wasm` : undefined,
-  ].filter((p): p is string => !!p);
-  for (const path of candidates) if (jsc.isFile(path)) return path;
-  throw new Error(
-    `pandoc.wasm not found (looked in: ${candidates.join(", ")}). ` +
-      "It must sit next to slipway-ashell.js — see the install steps.",
-  );
+  instance: unknown;
 }
 
-function loadPandoc(cwd: string, verbose: boolean): PandocInstanceSync {
+/** The engine this window has already started from the same file, or a fresh one from `start`. */
+function loadEngine<T>(name: string, cacheKey: string, wasmPath: string, verbose: boolean, start: () => T): T {
   const store = globalThis as unknown as Record<string, Cached | undefined>;
-  const wasmPath = findWasm(cwd);
   const wasmSize = jsc.getFileSize(wasmPath);
-  const cached = store[CACHE_KEY];
+  const cached = store[cacheKey];
   if (cached && cached.version === pkg.version && cached.wasmPath === wasmPath && cached.wasmSize === wasmSize) {
-    if (verbose) err("info: reusing the pandoc instance loaded earlier in this window");
-    return cached.pandoc;
+    if (verbose) err(`info: reusing the ${name} instance loaded earlier in this window`);
+    return cached.instance as T;
   }
-  err("slipway: loading pandoc (only the first render in a window takes this long)…");
+  err(`slipway: loading ${name} (only the first render in a window takes this long)…`);
   const t0 = Date.now();
-  let bytes: Uint8Array | null = base64ToBytes(jsc.readFileBase64(wasmPath));
-  if (bytes.length !== wasmSize || bytes[0] !== 0x00 || bytes[1] !== 0x61 || bytes[2] !== 0x73 || bytes[3] !== 0x6d) {
-    throw new Error(`${wasmPath} did not load intact (${bytes.length} of ${wasmSize} bytes)`);
-  }
-  const pandoc = createPandocInstanceSync(bytes, (line) => err(line));
-  bytes = null;
-  store[CACHE_KEY] = { version: pkg.version, wasmPath, wasmSize, pandoc };
-  if (verbose) {
-    const t = pandoc.timings;
-    err(`info: pandoc loaded in ${Date.now() - t0} ms (compile ${t.compileMs}, instantiate ${t.instantiateMs}, runtime ${t.haskellInitMs})`);
-  }
-  return pandoc;
+  const instance = start();
+  store[cacheKey] = { version: pkg.version, wasmPath, wasmSize, instance };
+  if (verbose) err(`info: ${name} loaded in ${Date.now() - t0} ms`);
+  return instance;
 }
 
+function renderWithPandoc(path: string, fs: ProjectFSSync, cwd: string, verbose: boolean): RenderResult {
+  const dir = scriptDir(cwd);
+  const wasmPath = findFile(
+    "pandoc.wasm",
+    [env.SLIPWAY_PANDOC_WASM, dir && `${dir}/pandoc.wasm`, env.HOME && `${env.HOME}/Documents/bin/pandoc.wasm`],
+    "It must sit next to slipway-ashell.js — see the install steps.",
+  );
+  const inputs = buildRenderInputsSync(path, fs);
+  const pandoc = loadEngine("pandoc", "__slipwayPandoc", wasmPath, verbose, () => {
+    const instance = createPandocInstanceSync(readWasm(wasmPath), (line) => err(line));
+    const t = instance.timings;
+    if (verbose) err(`info: pandoc start: compile ${t.compileMs}, instantiate ${t.instantiateMs}, runtime ${t.haskellInitMs} ms`);
+    return instance;
+  });
+  return renderDeckSync(pandoc, inputs);
+}
+
+function renderWithQuarto(path: string, fs: ProjectFSSync, cwd: string, verbose: boolean): RenderResult {
+  const dir = scriptDir(cwd);
+  const wasmPath = findFile(
+    "quarto.wasm",
+    [
+      env.SLIPWAY_QUARTO && `${env.SLIPWAY_QUARTO}/quarto.wasm`,
+      dir && `${dir}/quarto/quarto.wasm`,
+      env.HOME && `${env.HOME}/Documents/bin/quarto/quarto.wasm`,
+    ],
+    "The quarto engine is a separate download: sh ~/Documents/bin/slipway-update.sh quarto",
+  );
+  const quarto = loadEngine("quarto", QUARTO_KEY, wasmPath, verbose, () => {
+    // The script that goes with this wasm: a function body returning its module (quarto/bundle.mjs).
+    const glue = jsc.readFile(`${dirname(wasmPath)}/quarto-sync.js`);
+    const { createQuartoInstanceSync } = new Function(glue)() as {
+      createQuartoInstanceSync(wasm: Uint8Array, hostSass: typeof sass): QuartoInstanceSync;
+    };
+    return createQuartoInstanceSync(readWasm(wasmPath), sass);
+  });
+  try {
+    return renderQuartoSync(quarto, path, fs);
+  } catch (e) {
+    // An instance that crashed can't be trusted with the next render.
+    delete (globalThis as Record<string, unknown>)[QUARTO_KEY];
+    throw e;
+  }
+}
 /** `mkdir -p`: jsc.makeFolder makes one level, and reports failure in its result. */
 function makeFolders(dir: string): void {
   if (jsc.isDirectory(dir)) return;
@@ -154,7 +201,6 @@ function makeFolders(dir: string): void {
 }
 
 function render(args: RenderArgs): void {
-  if (args.engine !== "pandoc") throw new UsageError(`the ${args.engine} engine does not run in a-Shell yet`);
   const cwd = currentDirectory();
   const deck = resolvePath(cwd, args.deck, env.HOME);
   if (!jsc.isFile(deck)) throw new UsageError(`deck not found: ${args.deck}`);
@@ -167,15 +213,15 @@ function render(args: RenderArgs): void {
     : `${dirname(deck)}/${defaultOutputName(basename(deck).slice(0, basename(deck).length - extname(deck).length), args.print)}`;
   checkOutput(target, deck, args.output ?? target);
 
-  const inputs = buildRenderInputsSync(deckPath, jscProjectFS(root));
-  const result = renderDeckSync(loadPandoc(cwd, args.verbose), inputs);
+  const renderWith = args.engine === "quarto" ? renderWithQuarto : renderWithPandoc;
+  const result = renderWith(deckPath, jscProjectFS(root), cwd, args.verbose);
   for (const d of result.diagnostics) {
     if (d.severity === "warning") err(`warning: ${d.message}`);
     else if (args.verbose) err(`info: ${d.message}`);
   }
   if (result.stderr.trim()) err(result.stderr.trim());
   if (!result.ok) {
-    if (!result.stderr.trim()) err("error: pandoc produced no output");
+    if (!result.stderr.trim()) err(`error: ${args.engine} produced no output`);
     return;
   }
 

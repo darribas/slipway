@@ -130,12 +130,17 @@ export interface QuartoInstance {
   read(path: string): string | null;
   /** YAML that takes precedence over the project's and the deck's own metadata. */
   setMetadata(yaml: string): void;
-  render(path: string): Promise<{
-    success: boolean;
-    html?: string;
-    /** The format the document asked for, e.g. "revealjs" or "typst". */
-    format?: string;
-    error?: string;
-    warnings?: QuartoMessage[];
-  }>;
+  render(path: string): Promise<QuartoReply>;
+}
+
+/** The blocking counterpart, from quarto/entry-sync.js. */
+export type QuartoInstanceSync = Omit<QuartoInstance, "render"> & { render(path: string): QuartoReply };
+
+export interface QuartoReply {
+  success: boolean;
+  html?: string;
+  /** The format the document asked for, e.g. "revealjs" or "typst". */
+  format?: string;
+  error?: string;
+  warnings?: QuartoMessage[];
 }

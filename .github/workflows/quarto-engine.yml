@@ -1,7 +1,11 @@
 # Build the experimental Quarto 2 engine (quarto/) and run the tests that need
 # it. Kept apart from CI because the build takes long; it is cached, so only a
-# change under quarto/ pays for it. The engine is left as the run's
-# `quarto-engine` artifact. Nothing here is published or deployed.
+# change under quarto/ pays for it. Each run leaves two artifacts: the engine,
+# and a folder to try it with in a-Shell on an iPad (see quarto/README.md).
+#
+# On main, a new engine is also published, as the assets of one GitHub release
+# called `quarto-engine`. That is a permanent address: cli/install.sh and the
+# CLI's README download from it.
 
 name: Quarto engine
 
@@ -14,6 +18,8 @@ on:
       - "core/src/**"
       - "core/test/**"
       - "cli/src/**"
+      - "cli/scripts/**"
+      - "cli/test-webkit/**"
       - "themes/**"
       - ".github/workflows/quarto-engine.yml"
   workflow_dispatch:
@@ -39,9 +45,10 @@ jobs:
           cache-dependency-path: |
             core/package-lock.json
             cli/package-lock.json
+            cli/test-webkit/package-lock.json
 
       - name: Install dependencies
-        run: for p in core cli; do (cd "$p" && npm ci); done
+        run: for p in core cli cli/test-webkit; do (cd "$p" && npm ci); done
 
       - name: Restore the built engine
         id: engine
@@ -78,3 +85,53 @@ jobs:
           node dist/slipway.mjs render "$RUNNER_TEMP/deck.qmd" -e quarto
           grep -q "<math" "$RUNNER_TEMP/deck.html"
         working-directory: cli
+
+      - name: Put together what an iPad needs to try it
+        run: |
+          mkdir -p kit/quarto
+          cp cli/dist/slipway-ashell.js kit/
+          cp quarto/dist/quarto.wasm quarto/dist/quarto-sync.js kit/quarto/
+          node -e 'import("./themes/install.mjs").then((m) => fs.cpSync(m.demoProject(), "kit/demo", { recursive: true }))'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: try-quarto-in-a-shell
+          path: kit
+
+      - name: Install WebKit for Playwright
+        run: npx playwright install --with-deps webkit
+        working-directory: cli/test-webkit
+
+      - name: The a-Shell script with the engine, in WebKit
+        run: npm test
+        working-directory: cli/test-webkit
+        env:
+          SLIPWAY_REQUIRE_QUARTO: "1"
+
+  publish:
+    needs: quarto-engine
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: quarto-engine
+          path: engine
+
+      - name: Publish the engine, if it is a new one
+        run: |
+          gh release view quarto-engine >/dev/null 2>&1 || gh release create quarto-engine --prerelease --target "$GITHUB_SHA" \
+            --title "Quarto engine" --notes "The files behind \`slipway render -e quarto\`, always the current ones: https://github.com/$GITHUB_REPOSITORY/tree/main/quarto"
+          if gh release download quarto-engine --pattern quarto.version --output published.version 2>/dev/null \
+             && cmp -s published.version engine/quarto.version; then
+            echo "Already published: $(cat published.version)"
+          else
+            # The version last: it is what tells an installed copy to update.
+            gh release upload quarto-engine --clobber engine/quarto.wasm engine/quarto.mjs engine/quarto-sync.js
+            gh release upload quarto-engine --clobber engine/quarto.version
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
