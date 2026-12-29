@@ -7,20 +7,27 @@ export const USAGE = `slipway ${pkg.version} — render Quarto-flavoured reveal.
 
 Usage:
   slipway render <deck.qmd> [-o <out.html>] [--root <dir>] [--print] [--verbose]
+  slipway guide [topic]
   slipway --version
   slipway --help
 
 Options:
-  -o, --output <file>  Where to write the HTML (default: <deck>.html next to the deck)
-      --root <dir>     Project root: the folder searched for the theme, bibliography,
-                       images, fonts and includes. Default: the nearest ancestor of
-                       the deck containing _quarto.yml, else the current directory if
-                       the deck is under it, else the deck's folder.
+  -o, --output <file>  Where to write the HTML (default: <deck>.html next to the
+                       deck, or <deck>-print.html with --print). Must end in .html;
+                       missing folders are created.
+      --root <dir>     Project folder: where the theme, bibliography, images, fonts
+                       and includes are looked up. Default: the nearest folder above
+                       the deck containing _quarto.yml, else the deck's own folder,
+                       wherever the command is run from. Paths starting with ../ in
+                       the deck reach outside it.
       --print          Write the print variant instead (opens the browser's print
                        dialog, one slide per page — for saving as PDF)
   -v, --verbose        Also show pandoc's informational notes
   -h, --help           Show this help
   -V, --version        Show the version
+
+Guide: 'slipway guide' prints the full guide, offline; 'slipway guide images' only
+the part about images. Also: install, new deck, theme, citations, update, …
 
 Exit codes: 0 rendered · 1 pandoc or Sass error · 2 usage error or file not found
 `;
@@ -59,4 +66,19 @@ export function parseRenderArgs(args: string[]): RenderArgs {
   if (positional.length > 1) throw new UsageError(`render takes one deck, got ${positional.length}`);
   out.deck = positional[0];
   return out;
+}
+
+/** The file name a render writes to when -o isn't given. */
+export function defaultOutputName(deckStem: string, print: boolean): string {
+  return `${deckStem}${print ? "-print" : ""}.html`;
+}
+
+/**
+ * Refuse an output path that could destroy something the author wrote: the
+ * deck itself, or any file that isn't HTML (`-o deck.qmd` used to replace the
+ * deck with its own render). Both paths absolute.
+ */
+export function checkOutput(target: string, deck: string, asTyped: string): void {
+  if (target === deck) throw new UsageError(`the output would overwrite the deck (${asTyped})`);
+  if (!/\.html?$/i.test(target)) throw new UsageError(`the output must be an .html file, got ${asTyped}`);
 }

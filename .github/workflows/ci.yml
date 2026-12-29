@@ -100,6 +100,37 @@ jobs:
         run: npm test
         working-directory: cli
 
+  # The built a-Shell script in WebKit, the engine a-Shell's `jsc` runs it in
+  # (the `cli` job checks its logic in a node:vm context, which is V8).
+  ashell-webkit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            core/package-lock.json
+            cli/package-lock.json
+            cli/test-webkit/package-lock.json
+
+      - name: Install dependencies
+        run: for p in core cli cli/test-webkit; do (cd "$p" && npm ci); done
+
+      - name: Build the CLI
+        run: npm run build
+        working-directory: cli
+
+      - name: Install WebKit for Playwright
+        run: npx playwright install --with-deps webkit
+        working-directory: cli/test-webkit
+
+      - name: Render in WebKit
+        run: npm test
+        working-directory: cli/test-webkit
+
   vscode:
     runs-on: ubuntu-latest
     steps:
@@ -172,6 +203,6 @@ jobs:
       - name: Check the permanent addresses are there
         run: |
           for f in index.html vscode/package.json vscode/dist/extension.js vscode/dist/pandoc.wasm \
-                   cli/index.html cli/README.md cli/new-deck.sh cli/slipway-ashell.js cli/pandoc.wasm cli/slipway-cli-*.tgz; do
+                   cli/index.html cli/README.md cli/new-deck.sh cli/install.sh cli/slipway-ashell.js cli/pandoc.wasm cli/pandoc.wasm.sha256 cli/slipway-cli-*.tgz; do
             ls _site/$f >/dev/null || { echo "missing _site/$f"; exit 1; }
           done

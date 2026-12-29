@@ -10,7 +10,7 @@
 
 import { createHash } from "node:crypto";
 import {
-  cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
+  cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -56,6 +56,7 @@ function ashellWindow(scriptDir = DIST) {
     isFile: (p: string) => existsSync(abs(p)) && statSync(abs(p)).isFile(),
     isDirectory: (p: string) => existsSync(abs(p)) && statSync(abs(p)).isDirectory(),
     getFileSize: (p: string) => statSync(abs(p)).size,
+    makeFolder: (p: string) => { try { mkdirSync(abs(p)); return 0; } catch { return -1; } }, // one level only
   };
   const context = vm.createContext({
     jsc,
@@ -119,16 +120,60 @@ describe("slipway-ashell.js — same HTML as every other surface", () => {
     expect(sha(join(demo, "print.html"))).toBe(GOLDENS["demo-slide.print"].sha256);
   }, 60_000);
 
+  test("the deck and other non-HTML files are never overwritten", () => {
+    const proj = tempCopy();
+    const source = "# Hi\n";
+    writeFileSync(join(proj, "deck.qmd"), source);
+    writeFileSync(join(proj, "notes.md"), source);
+    expect(window.run(proj, "render", "deck.qmd", "-o", "deck.qmd").printed).toMatch(/^slipway: the output would overwrite the deck/);
+    expect(window.run(proj, "render", "deck.qmd", "-o", "x/../notes.md").printed).toMatch(/^slipway: the output must be an \.html file/);
+    expect(readFileSync(join(proj, "deck.qmd"), "utf8")).toBe(source);
+    expect(readFileSync(join(proj, "notes.md"), "utf8")).toBe(source);
+  });
+
+  test("--print has its own default name; -o creates missing folders", () => {
+    const proj = tempCopy();
+    writeFileSync(join(proj, "deck.qmd"), "# Hi\n");
+    window.run(proj, "render", "deck.qmd");
+    const normal = sha(join(proj, "deck.html"));
+    expect(window.run(proj, "render", "deck.qmd", "--print").printed).toBe("Output created: deck-print.html");
+    expect(sha(join(proj, "deck.html"))).toBe(normal);
+    expect(window.run(proj, "render", "deck.qmd", "-o", "out/talks/deck.html").printed).toBe("Output created: out/talks/deck.html");
+    expect(sha(join(proj, "out/talks/deck.html"))).toBe(normal);
+    // A folder that can't be made: `notes` is a file.
+    writeFileSync(join(proj, "notes"), "");
+    expect(window.run(proj, "render", "deck.qmd", "-o", "notes/deck.html").printed).toMatch(/error: could not create the output folder .*notes$/);
+  }, 60_000);
+
   test("_quarto.yml marks the root; hidden folders and node_modules are ignored", () => {
     const proj = tempCopy(DEMO);
     writeFileSync(join(proj, "_quarto.yml"), "");
-    cpSync(join(proj, "theme.scss"), join(tempCopy(), "x.scss"));
     for (const dir of [".git", "node_modules"]) {
       cpSync(join(proj, "demos"), join(proj, dir), { recursive: true });
       writeFileSync(join(proj, dir, "a.scss"), ".x { color: $nope; }");
     }
     window.run(join(proj, "demos"), "render", "imago-showcase.qmd");
     expect(sha(join(proj, "demos/imago-showcase.html"))).toBe(GOLDENS["demo-imago-showcase"].sha256);
+  }, 60_000);
+
+  test("everything comes from the deck's own folder, wherever the command runs", () => {
+    // Three talks side by side, rendered from the folder that holds them:
+    // the project used to be that folder, so gamma got alpha's theme.
+    const talks = tempCopy();
+    for (const t of ["alpha", "beta", "gamma"]) {
+      mkdirSync(join(talks, t, "assets"), { recursive: true });
+      writeFileSync(join(talks, t, "deck.qmd"), `# ${t}\n\n![](pic.png)\n`);
+      writeFileSync(join(talks, t, "assets/theme.scss"), `.theme-${t} { color: red; }`);
+      writeFileSync(join(talks, t, "assets/pic.png"), t);
+    }
+    window.reads.length = 0;
+    expect(window.run(talks, "render", "gamma/deck.qmd").printed).toBe("Output created: gamma/deck.html");
+    const fromParent = readFileSync(join(talks, "gamma/deck.html"), "utf8");
+    expect(fromParent.match(/theme-\w+/g)).toEqual(["theme-gamma"]);
+    expect(fromParent).toContain(Buffer.from("gamma").toString("base64"));
+    expect(window.reads.filter((p) => !p.startsWith(join(talks, "gamma")) && !p.endsWith("pandoc.wasm"))).toEqual([]);
+    window.run(join(talks, "gamma"), "render", "deck.qmd");
+    expect(readFileSync(join(talks, "gamma/deck.html"), "utf8")).toBe(fromParent);
   }, 60_000);
 
   test("warnings and errors are printed; a failed render writes nothing", () => {
@@ -167,6 +212,27 @@ describe("slipway-ashell.js — same HTML as every other surface", () => {
     expect(window.run(proj, "render").printed).toMatch(/^slipway: .*\nTry 'slipway --help'\.$/s);
     expect(window.run(proj, "--help").printed).toContain("slipway render <deck.qmd>");
     expect(window.run(proj).printed).toContain("slipway render <deck.qmd>");
+  });
+
+  test("no regular expression older iPads can't read", () => {
+    // Safari has lookbehind only from iPadOS 16.4; before that it is an error
+    // when the script runs, whatever the build's `target` says. (The yaml
+    // package has some too, but tries them and falls back.)
+    for (const dir of ["../../core/src", "../src"].map((d) => resolve(HERE, d))) {
+      for (const file of readdirSync(dir, { recursive: true, encoding: "utf8" })) {
+        if (!/\.[jt]s$/.test(file) || file.startsWith("generated")) continue;
+        expect(readFileSync(join(dir, file), "utf8"), file).not.toMatch(/\(\?<[!=]/);
+      }
+    }
+  });
+
+  test("guide prints the a-Shell README, or one section of it", () => {
+    const readme = readFileSync(resolve(HERE, "../README-ashell.md"), "utf8").trimEnd();
+    const proj = tempCopy();
+    expect(window.run(proj, "guide").printed).toBe(readme);
+    expect(window.run(proj, "guide", "images").printed).toMatch(/^## Images and videos\n/);
+    expect(window.run(proj, "guide", "update").printed).toContain("slipway-update.sh");
+    expect(window.run(proj, "guide", "bogus").printed).toMatch(/^slipway: the guide has no section on "bogus"/);
   });
 });
 

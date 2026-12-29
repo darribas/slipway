@@ -20,6 +20,7 @@ import { describe, expect, test } from "vitest";
 import {
   buildPrintVariant,
   buildRenderInputs,
+  paths,
   extractDeclarations,
   finalizeRender,
   inlineFontUrls,
@@ -28,6 +29,7 @@ import {
   rebaseChildPath,
   renderDeck,
   resolveDeclaredPath,
+  slideMap,
 } from "../src/index";
 import type { RenderInputs } from "../src/index";
 import { base64Encode, base64EncodePure } from "../src/host";
@@ -44,8 +46,8 @@ const FIGTREE = resolve(DEMO, "assets/fonts/figtree");
 async function loadDemoInputs(): Promise<RenderInputs> {
   const [qmd, scss, bib, snippet] = await Promise.all([
     readFile(resolve(DEMO, "demos/slide.qmd"),  "utf8"),
-    readFile(resolve(DEMO, "theme.scss"),       "utf8"),
-    readFile(resolve(DEMO, "references.bib"),   "utf8"),
+    readFile(resolve(DEMO, "assets/theme.scss"),       "utf8"),
+    readFile(resolve(DEMO, "assets/references.bib"),   "utf8"),
     readFile(resolve(DEMO, "demos/_snippet.qmd"), "utf8"),
   ]);
   return {
@@ -163,7 +165,7 @@ describe("slipway-demo deck", () => {
     // treats these as plain CSS comments so Slipway's render is unaffected, but
     // their presence is what lets a user `quarto render` an exported Slipway
     // project unchanged.
-    const scss = await readFile(resolve(DEMO, "theme.scss"), "utf8");
+    const scss = await readFile(resolve(DEMO, "assets/theme.scss"), "utf8");
     expect(scss).toMatch(/\/\*--\s*scss:defaults\s*--\*\//);
     expect(scss).toMatch(/\/\*--\s*scss:rules\s*--\*\//);
   });
@@ -417,7 +419,7 @@ bibliography: refs.bib
 `;
     expect(extractDeclarations(qmd)).toEqual({
       theme: "weird/path.scss",
-      bib: "refs.bib",
+      bib: "refs.bib", csl: null,
       revealjsOptions: {},
     });
   });
@@ -439,7 +441,7 @@ bibliography: refs.bib
 `;
     expect(extractDeclarations(qmd)).toEqual({
       theme: "imago.scss",
-      bib: "refs.bib",
+      bib: "refs.bib", csl: null,
       revealjsOptions: {
         controls: false,
         controlsLayout: "bottom-right",
@@ -450,13 +452,13 @@ bibliography: refs.bib
   });
 
   test("missing frontmatter is fine", () => {
-    expect(extractDeclarations("# Hi\nbody\n")).toEqual({ theme: null, bib: null, revealjsOptions: {} });
+    expect(extractDeclarations("# Hi\nbody\n")).toEqual({ theme: null, bib: null, csl: null, revealjsOptions: {} });
   });
 
   test("malformed YAML doesn't throw", () => {
     expect(extractDeclarations("---\nthis: : : not yaml\n---\n")).toEqual({
       theme: null,
-      bib: null,
+      bib: null, csl: null,
       revealjsOptions: {},
     });
   });
@@ -671,11 +673,14 @@ describe("buildRenderInputs", () => {
     expect(inputs.stylesheet).toBe("/* only */");
   });
 
-  test("collects image and font assets by basename, project path and deck-relative path, ignoring other files", async () => {
+  test("collects the images and fonts in use by basename, project path and deck-relative path", async () => {
     const inputs = await buildRenderInputs("demos/deck.qmd", memProjectFS({
-      "demos/deck.qmd": deck(""),
+      "demos/deck.qmd": deck("") + "\n![](../assets/pic.PNG)\n",
+      "assets/theme.scss": "@font-face { src: url('fonts/x/face.woff2'); }",
       "assets/pic.PNG": png,
       "assets/fonts/x/face.woff2": png,
+      "assets/fonts/x/unused.woff2": png,
+      "assets/unused.png": png,
       "notes.txt": "nope",
     }));
     expect([...inputs.assets.keys()].sort()).toEqual([
@@ -701,53 +706,174 @@ describe("buildRenderInputs", () => {
     const pngB = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x02]);
     const page = (md: string) => `---\ntitle: T\n---\n\n## Slide\n\n${md}\n`;
     const uriOf = (bytes: Uint8Array) => `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`;
-    const stdinFor = async (files: Record<string, string | Uint8Array>, deckPath = "demos/deck.qmd") =>
-      prepareRender(await buildRenderInputs(deckPath, memProjectFS(files))).stdin;
+    const htmlFor = async (files: Record<string, string | Uint8Array>, deckPath = "demos/deck.qmd") =>
+      (await renderDeck(await loadPandoc(), await buildRenderInputs(deckPath, memProjectFS(files)))).html.replace(/\s+/g, " ");
 
     test("inlines an image in a sub-folder of assets/, referenced from a deck in demos/", async () => {
-      const stdin = await stdinFor({
+      const html = await htmlFor({
         "demos/deck.qmd": page("![plate](../assets/images/plate.png)"),
         "assets/images/plate.png": pngA,
       });
-      expect(stdin).toContain(`![plate](${uriOf(pngA)})`);
-      expect(stdin).not.toContain("assets/images/plate.png");
-    });
+      expect(html).toContain(`<img data-src="${uriOf(pngA)}" alt="plate" />`);
+      expect(html).not.toContain("assets/images/plate.png");
+    }, 60_000);
 
     test("resolves images beside the deck and deeper ../ chains", async () => {
-      const stdin = await stdinFor({
+      const html = await htmlFor({
         "talks/2026/deck.qmd": page("![a](img/a.png)\n\n![b](../../assets/b/b.png)"),
         "talks/2026/img/a.png": pngA,
         "assets/b/b.png": pngB,
       }, "talks/2026/deck.qmd");
-      expect(stdin).toContain(`![a](${uriOf(pngA)})`);
-      expect(stdin).toContain(`![b](${uriOf(pngB)})`);
-    });
+      expect(html).toContain(`<img data-src="${uriOf(pngA)}" alt="a" />`);
+      expect(html).toContain(`<img data-src="${uriOf(pngB)}" alt="b" />`);
+    }, 60_000);
 
     test("two images sharing a basename in different folders each resolve to their own file", async () => {
-      const stdin = await stdinFor({
+      const html = await htmlFor({
         "demos/deck.qmd": page("![one](../assets/a/x.png)\n\n![two](../assets/b/x.png)"),
         "assets/a/x.png": pngA,
         "assets/b/x.png": pngB,
       });
-      expect(stdin).toContain(`![one](${uriOf(pngA)})`);
-      expect(stdin).toContain(`![two](${uriOf(pngB)})`);
-    });
+      expect(html).toContain(`<img data-src="${uriOf(pngA)}" alt="one" />`);
+      expect(html).toContain(`<img data-src="${uriOf(pngB)}" alt="two" />`);
+    }, 60_000);
 
     test("forgiving references still work: bare basename, and assets/ paths written from the root", async () => {
-      const stdin = await stdinFor({
+      const html = await htmlFor({
         "demos/deck.qmd": page("![a](a.png)\n\n![b](assets/images/b.png)"),
         "assets/images/a.png": pngA,
         "assets/images/b.png": pngB,
       });
-      expect(stdin).toContain(`![a](${uriOf(pngA)})`);
-      expect(stdin).toContain(`![b](${uriOf(pngB)})`);
-    });
+      expect(html).toContain(`<img data-src="${uriOf(pngA)}" alt="a" />`);
+      expect(html).toContain(`<img data-src="${uriOf(pngB)}" alt="b" />`);
+    }, 60_000);
+  });
+
+  describe("embedding images and videos", () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x03]);
+    const uri = `data:image/png;base64,${base64Encode(png)}`;
+    /** The slides of `md`, whitespace collapsed, and what was reported. */
+    const render = async (md: string, files: Record<string, string | Uint8Array> = { "assets/plate.png": png }, yaml = "") => {
+      const result = await renderDeck(await loadPandoc(), await buildRenderInputs("deck.qmd", memProjectFS({
+        "deck.qmd": `---\ntitle: T\n${yaml}---\n\n${md}\n`,
+        ...files,
+      })));
+      const start = result.html.indexOf('<div class="slides">');
+      return {
+        html: result.html.slice(start, result.html.indexOf("<script", start)).replace(/\s+/g, " "),
+        full: result.html,
+        warnings: result.diagnostics.filter((d) => d.severity === "warning").map((d) => d.message),
+      };
+    };
+
+    // #56
+    test("captions holding a citation or a link", async () => {
+      const { html } = await render(
+        "## A\n\n![fig. 1 — Openshaw [-@openshaw1994]](assets/plate.png){.side}\n\n" +
+        "## B\n\n![see [the paper](https://example.org)](assets/plate.png \"t\")",
+      );
+      expect(html.split(`data-src="${uri}"`)).toHaveLength(3);
+      expect(html).toContain('title="t"');
+      expect(html).toContain('<a href="https://example.org">the paper</a>');
+    }, 60_000);
+
+    // #56
+    test("slide backgrounds: quoted, single-quoted, bare, and on the title slide", async () => {
+      const { html } = await render(
+        '## A {background-image="assets/plate.png"}\n\n' +
+        "## B {background-image='plate.png' background-size=contain}\n\n" +
+        "## C {background-image=assets/plate.png}",
+        undefined,
+        "title-slide-attributes:\n  data-background-image: assets/plate.png\n",
+      );
+      // Once per slide: pandoc repeats the attribute on the heading, where
+      // reveal.js never looks.
+      expect(html.match(/<section[^>]*data-background-image="data:/g)).toHaveLength(4);
+      expect(html.split(uri)).toHaveLength(5);
+    }, 60_000);
+
+    // #56, and the notations no regex over the markdown caught
+    test("every way of writing the reference", async () => {
+      const files = { "assets/my plate.png": png, "my_plate.png": png, "a&b.png": png, "Café.PNG": png };
+      const refs = [
+        "![a](<assets/my plate.png>)", "![b](assets/my%20plate.png)", "![c][ref]", "![d](my\\_plate.png)",
+        '<img alt="e" src="assets/my plate.png">', "<img alt='f' src='a&amp;b.png'>", "![g](a&b.png)", "![h](Café.PNG)", "![i](./my_plate.png)",
+      ];
+      const { html, warnings } = await render(`## A\n\n${refs.join("\n")}\n\n[ref]: assets/my%20plate.png`, files);
+      expect(html.split(uri)).toHaveLength(refs.length + 1);
+      expect(warnings).toEqual([]);
+    }, 60_000);
+
+    test("an image shown in a code sample or a comment is left alone", async () => {
+      const { html, warnings } = await render(
+        '## A\n\n`![x](assets/plate.png)`\n\n```html\n<img src="assets/plate.png">\n```\n\n<!-- <img src="gone.png"> -->',
+      );
+      expect(html).not.toContain("data:image");
+      expect(html).toContain("![x](assets/plate.png)");
+      expect(warnings).toEqual([]);
+    }, 60_000);
+
+    test("a remote image is never swapped for a local file of the same name", async () => {
+      const { html, warnings } = await render(
+        '## A {background-image="https://example.org/plate.png"}\n\n![x](https://example.org/assets/plate.png) <img src="//example.org/plate.png">',
+      );
+      expect(html).not.toContain("data:image");
+      expect(warnings).toEqual([]);
+    }, 60_000);
+
+    test("a missing image, an unknown kind of file and a missing include are each reported once", async () => {
+      const { html, full, warnings } = await render(
+        "## A\n\n![x](assets/gone.png) ![x](assets/gone.png)\n\n![y](assets/paper.pdf)\n\n{{< include _gone.qmd >}}",
+      );
+      expect(warnings).toEqual([
+        'include "_gone.qmd" not found; its slides are missing',
+        '"assets/gone.png" not found; the slide will have a gap',
+        '"assets/paper.pdf" is not a kind of file that can be embedded; the deck only links to it',
+      ]);
+      expect(html).toContain('data-src="assets/gone.png"');
+      expect(full).not.toContain("slipway:videos");
+    }, 60_000);
+
+    test("AVIF, HEIC and videos are embedded; HEIC with a warning", async () => {
+      const { html, full, warnings } = await render(
+        '## A\n\n![a](x.avif) ![b](IMG_1.HEIC) ![c](clip.mp4){width=50%} ![d](clip.mov) ![e](clip.webm#t=5)\n\n## B {background-video="clip.mp4"}',
+        { "x.avif": png.slice(), "IMG_1.HEIC": png.slice(), "clip.mp4": png.slice(), "clip.mov": png.slice(), "clip.webm": png.slice() },
+      );
+      const data = base64Encode(png);
+      for (const ref of [
+        `<img data-src="data:image/avif;base64,${data}"`,
+        `<img data-src="data:image/heic;base64,${data}"`,
+        `<video data-src="data:video/mp4;base64,${data}"`,
+        `<video data-src="data:video/quicktime;base64,${data}"`,
+        `<video data-src="data:video/webm;base64,${data}#t=5"`,
+        `<section id="b" class="slide level2" data-background-video="data:video/mp4;base64,${data}"`,
+      ]) expect(html).toContain(ref);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatch(/"IMG_1\.HEIC" is a HEIC photo, which only Safari shows/);
+      // A script turns videos into blob URLs; it must run before reveal.js does.
+      const script = full.indexOf('<script data-from="slipway:videos">');
+      expect(script).toBeGreaterThan(0);
+      expect(script).toBeLessThan(full.indexOf("Reveal.initialize("));
+    }, 60_000);
+
+    // A 3 MB photo used to go through pandoc as text: 20-30 s and 250 MB.
+    test("pandoc sees paths, not image data", async () => {
+      const photo = new Uint8Array(3_000_000).fill(7);
+      const inputs = await buildRenderInputs("deck.qmd", memProjectFS({ "deck.qmd": "# A\n\n![x](photo.jpg)\n", "photo.jpg": photo }));
+      const job = prepareRender(inputs);
+      expect(job.stdin).toBe("# A\n\n![x](photo.jpg)\n");
+      expect(Object.keys(job.files)).toEqual([]);
+      const pandoc = await loadPandoc();
+      const { html } = finalizeRender(job, await pandoc.convert(job.options, job.stdin, job.files));
+      expect(html).toContain(base64Encode(photo));
+    }, 60_000);
   });
 
   test("include candidates are keyed by path and basename, excluding the deck", async () => {
     const inputs = await buildRenderInputs("demos/deck.qmd", memProjectFS({
-      "demos/deck.qmd": deck(""),
+      "demos/deck.qmd": deck("") + "\n{{< include _snippet.qmd >}}\n\n{{< include ../README.md >}}\n",
       "demos/_snippet.qmd": "first",
+      "demos/other-deck.qmd": "not included",
       "other/_snippet.qmd": "second",
       "README.md": "readme",
     }));
@@ -757,13 +883,224 @@ describe("buildRenderInputs", () => {
     // Basename collisions: the first path in sorted order wins.
     expect(inputs.includes.get("_snippet.qmd")).toBe("first");
     expect(inputs.includes.get("README.md")).toBe("readme");
+    expect(inputs.includes.has("demos/other-deck.qmd")).toBe(false);
   });
+
+  // Reading every image in the folder made ten unused 4 MB photos cost over
+  // a second per render.
+  test("reads only the files the deck, its includes and its theme mention", async () => {
+    const files: Record<string, string | Uint8Array> = {
+      "deck.qmd": deck("theme: t.scss\n") + "\n![](my%20photo.jpg)\n\n{{< include _part.qmd >}}\n",
+      "_part.qmd": "![](img/in-part.png)\n",
+      "t.scss": "$n: 'computed'; @font-face { src: url('fonts/named.woff2'); }",
+      "a.scss": "unused", "refs.bib": "@misc{a}", "notes.md": "unused",
+      "my photo.jpg": png, "img/in-part.png": png, "img/unused.png": png,
+      "fonts/named.woff2": png, "fonts/computed.woff2": png,
+    };
+    const read: string[] = [];
+    const fs = memProjectFS(files);
+    const tracking = {
+      ...fs,
+      readText: (p: string) => (read.push(p), fs.readText(p)),
+      readBytes: (p: string) => (read.push(p), fs.readBytes(p)),
+    };
+    await buildRenderInputs("deck.qmd", tracking);
+    expect(read.sort()).toEqual(["_part.qmd", "deck.qmd", "fonts/named.woff2", "img/in-part.png", "my photo.jpg", "refs.bib", "t.scss"]);
+
+    // A theme that assembles its font URLs can't be read that way: load all fonts.
+    files["t.scss"] = "$n: 'computed'; @font-face { src: url('fonts/' + $n + '.woff2'); }";
+    const inputs = await buildRenderInputs("deck.qmd", fs);
+    expect(inputs.assets.has("computed.woff2")).toBe(true);
+  });
+
+  // The CLI's project is the deck's own folder; `../` reaches out of it.
+  describe("files outside the project folder", () => {
+    const outside = {
+      "../assets/theme.scss": "@font-face { src: url('fonts/face.woff2'); }",
+      "../assets/fonts/face.woff2": png,
+      "../assets/refs.bib": "@misc{outside}",
+      "../assets/plate.png": png,
+      "../shared/_intro.qmd": "shared intro",
+    };
+    const qmd =
+      deck("theme: ../assets/theme.scss\nbibliography: ../assets/refs.bib\n") +
+      "\n![](../assets/plate.png)\n\n{{< include ../shared/_intro.qmd >}}\n";
+
+    test("are used when the deck names them with ../", async () => {
+      const inputs = await buildRenderInputs("deck.qmd", memProjectFS({ "deck.qmd": qmd, "other.scss": "no", ...outside }));
+      expect(inputs.stylesheet).toContain("face.woff2");
+      expect(inputs.bib).toBe("@misc{outside}");
+      expect(inputs.assets.get("../assets/plate.png")).toEqual(png);
+      expect(inputs.assets.get("face.woff2")).toEqual(png);
+      expect(inputs.includes.get("../shared/_intro.qmd")).toBe("shared intro");
+      expect(inputs.diagnostics).toEqual([]);
+    });
+
+    test("are found however the deck writes the path", async () => {
+      const names = ["bare", "quoted", "single", "angle bracket", "encoded name", "first"];
+      const text = '../first.png\n![](../bare.png) <img src="../quoted.png"> {x=\'../single.png\'} ![](<../angle bracket.png>) ![](../encoded%20name.png)';
+      const files = Object.fromEntries(names.map((n) => [`../${n}.png`, png]));
+      const inputs = await buildRenderInputs("deck.qmd", memProjectFS({ "deck.qmd": text, ...files }));
+      for (const n of names) expect(inputs.assets.has(`../${n}.png`), n).toBe(true);
+    });
+
+    test("are never picked up otherwise", async () => {
+      const inputs = await buildRenderInputs("deck.qmd", memProjectFS({ "deck.qmd": deck(""), ...outside }));
+      expect(inputs.stylesheet).toBe("");
+      expect(inputs.bib).toBeNull();
+      expect(inputs.assets.size).toBe(0);
+    });
+  });
+
+  test("an include's path picks the file, whatever else shares its name", async () => {
+    const inputs = await buildRenderInputs("talk/deck.qmd", memProjectFS({
+      "talk/deck.qmd": deck("") + "\n{{< include b/_intro.qmd >}}\n\n{{< include ./_intro.qmd >}}\n\n{{< include elsewhere/_only.qmd >}}\n",
+      "talk/a/_intro.qmd": "FROM-A", "talk/b/_intro.qmd": "FROM-B", "talk/_intro.qmd": "FROM-TALK",
+      "b/_intro.qmd": "FROM-ROOT-B", "x/_only.qmd": "FOUND-BY-NAME",
+    }));
+    const { stdin } = prepareRender(inputs);
+    expect(stdin).toMatch(/FROM-B\n\nFROM-TALK\n\nFOUND-BY-NAME/);
+    expect(stdin).not.toMatch(/FROM-A|ROOT/);
+    // The editor-sync map expands includes the same way.
+    const headings = new Map([["_i.qmd", "# one"], ["b/_i.qmd", "# one\n\n# two"]]);
+    expect(slideMap("{{< include b/_i.qmd >}}", headings)).toHaveLength(2);
+  });
+
+  test("Windows line endings, a byte-order mark and spaces after --- don't hide the frontmatter", async () => {
+    const lf = "---  \ntitle: T\ntheme: b.scss\nformat:\n  revealjs:\n    controls: false\n---\n\n{{< include _p.qmd >}}\n";
+    const inputs = await buildRenderInputs("deck.qmd", memProjectFS({
+      "deck.qmd": "\uFEFF" + lf.replace(/\n/g, "\r\n"), "_p.qmd": "a\r\nb\r\n", "a.scss": "/* a */", "b.scss": "/* b */",
+    }));
+    expect(inputs.stylesheet).toBe("/* b */");
+    const job = prepareRender(inputs);
+    expect(job.ctx.revealOverrides).toEqual({ controls: false });
+    expect(job.stdin).not.toContain("\r");
+    expect(job.stdin).not.toContain("theme:");
+    // Hand-built inputs get the same treatment.
+    expect(prepareRender({ ...inputs, qmd: lf.replace(/\n/g, "\r\n") }).stdin).toBe(job.stdin);
+  });
+
+  test("a declared theme or bibliography file that isn't there is reported", async () => {
+    const inputs = await buildRenderInputs("deck.qmd", memProjectFS({
+      "deck.qmd": deck("theme: ../assets/gone.scss\nbibliography: gone.bib\n"), "only.scss": "/* only */",
+    }));
+    expect(inputs.diagnostics!.map((d) => d.message)).toEqual([
+      'theme "../assets/gone.scss" not found; using only.scss',
+      'bibliography "gone.bib" not found; rendering without a bibliography',
+    ]);
+    expect(prepareRender(inputs).ctx.fileDiagnostics).toEqual(inputs.diagnostics);
+  });
+
+  test("project folder: nearest _quarto.yml above the deck, else the deck's own folder", () => {
+    const root = (deckPath: string, ...files: string[]) => paths.findProjectRoot(deckPath, (p) => files.includes(p));
+    expect(root("/docs/talks/a/deck.qmd")).toBe("/docs/talks/a");
+    expect(root("/docs/talks/a/deck.qmd", "/docs/_quarto.yml")).toBe("/docs");
+    expect(root("/docs/talks/a/deck.qmd", "/docs/_quarto.yml", "/docs/talks/_quarto.yaml")).toBe("/docs/talks");
+    expect(root("/deck.qmd")).toBe("/");
+    expect(root("/a/deck.qmd", "/_quarto.yml")).toBe("/");
+  });
+
+  test("path helpers", () => {
+    expect(paths.normalize("a/./b/../../../c")).toBe("../c");
+    expect(paths.normalize("/a/../../c")).toBe("/c");
+    expect(paths.normalize(".")).toBe(".");
+    expect(paths.resolvePath("/w", "~/x", "/home/me")).toBe("/home/me/x");
+    expect(paths.pathInside("/a/b", "/a/b/c/d.qmd")).toBe("c/d.qmd");
+    expect(paths.pathInside("/a/b", "/a/bc/d.qmd")).toBeNull();
+    expect(["a/.git/x", ".#deck.qmd", "x/._a.scss", "node_modules/p"].every(paths.isIgnoredProjectPath)).toBe(true);
+    expect(paths.isIgnoredProjectPath("a/b.qmd")).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Frontmatter text, citation styles, @handles
+// ---------------------------------------------------------------------------
+
+describe("frontmatter and citations", () => {
+  const base = { stylesheet: "", stylesheetIsPrecompiled: false, bib: null, assets: new Map(), includes: new Map() };
+  const bib = "@book{smith, title={A Book}, author={Smith, Jo}, year={2020}}";
+  const body = (html: string) => html.slice(html.indexOf('<div class="slides">'), html.indexOf("reveal.js@^5/dist/reveal.js")).replace(/\s+/g, " ");
+  const csl = (extra = "") => `<?xml version="1.0" encoding="utf-8"?>
+<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0" default-locale="en-US">
+<info><title>Numbers</title><id>numbers</id>${extra}<updated>2020-01-01T00:00:00+00:00</updated></info>
+<citation><layout prefix="[" suffix="]" delimiter=","><text variable="citation-number"/></layout></citation>
+<bibliography><layout><text variable="title"/></layout></bibliography></style>`;
+
+  test("$$ and $& in a title survive", () => {
+    for (const title of ["cost $$x^2$$ here", "a $& b $1 c $` d"]) {
+      const { stdin } = prepareRender({ ...base, qmd: `---\ntitle: '${title}'\ntheme: x.scss\n---\n\n# Hi\n` });
+      expect(stdin).toBe(`---\ntitle: '${title}'\n---\n\n# Hi\n`);
+    }
+  });
+
+  const cite = async (yaml: string, files: Record<string, string>, text = "See [@smith].") =>
+    renderDeck(await loadPandoc(), await buildRenderInputs("deck.qmd", memProjectFS({
+      "deck.qmd": `---\ntitle: T\n${yaml}---\n\n# Hi\n\n${text}\n`, "refs.bib": bib, ...files,
+    })));
+
+  test("csl: is used, from beside the deck or through ../", async () => {
+    const plain = await cite("bibliography: refs.bib\n", {});
+    expect(body(plain.html)).toContain("(Smith 2020)");
+    for (const [ref, path] of [["num.csl", "num.csl"], ["../styles/num.csl", "../styles/num.csl"], ["../gone/num.csl", "assets/num.csl"]]) {
+      const styled = await cite(`bibliography: refs.bib\ncsl: ${ref}\n`, { [path]: csl() });
+      expect(styled.ok, ref).toBe(true);
+      expect(body(styled.html), ref).toContain("[1]");
+    }
+    // Without a bibliography there is nothing to style.
+    const noBib = await renderDeck(await loadPandoc(), { ...base, qmd: "---\ncsl: num.csl\n---\n\n# Hi\n", csl: csl() });
+    expect(noBib.ok).toBe(true);
+  }, 60_000);
+
+  test("a missing csl, or one that only points at another style, warns and falls back", async () => {
+    const missing = await cite("bibliography: refs.bib\ncsl: apa.csl\n", {});
+    expect(missing.ok).toBe(true);
+    expect(body(missing.html)).toContain("(Smith 2020)");
+    expect(missing.diagnostics).toContainEqual({ severity: "warning", message: 'citation style "apa.csl" not found; using the default style' });
+    const dependent = await cite("bibliography: refs.bib\ncsl: j.csl\n", {
+      "j.csl": csl('<link href="http://www.zotero.org/styles/apa" rel="independent-parent"/>'),
+    });
+    expect(dependent.ok).toBe(true);
+    expect(dependent.diagnostics.some((d) => d.severity === "warning" && d.message.includes("download http://www.zotero.org/styles/apa"))).toBe(true);
+  }, 60_000);
+
+  test("a bare @handle that isn't in the bibliography stays as written; [@missing] is still flagged", async () => {
+    const text = "Hi @darribas, @smith and `@code`. But [see @nope], @nope and @lost [p. 3]. Follow [me, @linked](https://example.org) or @lin.";
+    const declared = await cite("bibliography: refs.bib\n", {}, text);
+    const html = body(declared.html);
+    expect(html).toContain("Hi @darribas, ");
+    expect(html).toContain("Smith (2020)");
+    expect(html).toContain("<strong>nope?</strong>");
+    expect(html).toContain("<strong>lost?</strong>");
+    expect(html).toContain('<a href="https://example.org">me, @linked</a> or @lin.');
+    const about = (r: typeof declared, key: string) => r.diagnostics.find((d) => d.message.includes(`citation ${key} `));
+    expect(about(declared, "darribas")).toEqual({
+      severity: "warning", message: "Citeproc: citation darribas not found (shown as plain text: @darribas)",
+    });
+    expect(about(declared, "nope")!.severity).toBe("warning");
+    // The deck never asked for this bibliography: nothing to warn about.
+    const undeclared = await cite("", {}, text);
+    expect(body(undeclared.html)).toContain("Hi @darribas, ");
+    expect(about(undeclared, "darribas")!.severity).toBe("info");
+  }, 60_000);
 });
 
 // ---------------------------------------------------------------------------
 // prepareRender / finalizeRender — the split used when pandoc runs out of
 // process (a-Shell) and by anything that wants to inspect the pandoc job
 // ---------------------------------------------------------------------------
+
+describe("overlapping renders", () => {
+  // The old wrapper paused between clearing pandoc's files and running it.
+  test("on one pandoc instance don't mix up their files", async () => {
+    const pandoc = await loadPandoc();
+    const results = await Promise.all(["Ada", "Bob", "Cid"].map(async (name) =>
+      renderDeck(pandoc, await buildRenderInputs("deck.qmd", memProjectFS({
+        "deck.qmd": "# Hi\n\n[@k]\n", "refs.bib": `@book{k, title={T}, author={${name}, X}, year={2020}}`,
+      }))),
+    ));
+    expect(results.map((r) => /\((\w+) 2020\)/.exec(r.html)?.[1])).toEqual(["Ada", "Bob", "Cid"]);
+  }, 60_000);
+});
 
 describe("prepareRender / finalizeRender", () => {
   test("the job carries the pandoc invocation renderDeck uses", async () => {

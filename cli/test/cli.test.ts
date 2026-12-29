@@ -10,7 +10,7 @@
 
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -19,7 +19,9 @@ import { promisify } from "node:util";
 
 import { afterAll, describe, expect, test } from "vitest";
 
+import { USAGE } from "../src/args";
 import { EXIT_OK, EXIT_RENDER_ERROR, EXIT_USAGE, main } from "../src/cli";
+import { guide } from "../src/guide";
 import { findProjectRoot, isInside, toProjectPath } from "../src/root";
 import pkg from "../package.json";
 import { demoProject } from "../../themes/install.mjs";
@@ -35,6 +37,7 @@ const GOLDENS: Record<string, { sha256: string; bytes: number }> = JSON.parse(
 );
 const require = createRequire(import.meta.url);
 const WASM = resolve(dirname(require.resolve("pandoc-wasm")), "pandoc.wasm");
+const README = readFileSync(resolve(CLI_ROOT, "README.md"), "utf8");
 const BUNDLE = resolve(CLI_ROOT, "dist/slipway.mjs");
 
 const sha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
@@ -60,6 +63,7 @@ async function cli(argv: string[], cwd: string) {
   const code = await main(argv, {
     cwd,
     wasmPath: WASM,
+    readme: README,
     stdout: (t) => (stdout += t),
     stderr: (t) => (stderr += t),
   });
@@ -92,6 +96,30 @@ describe("slipway render — same HTML as the PWA", () => {
     expect(stdout).toBe(`Output created: ${out}\n`); // outside cwd → absolute
     expect(sha(out)).toBe(GOLDENS["imago-workshop"].sha256);
     expect(existsSync(join(proj, "slide.html"))).toBe(false);
+  }, 60_000);
+
+  test("the deck and other non-HTML files are never overwritten", async () => {
+    const proj = tempDir();
+    writeFileSync(join(proj, "deck.qmd"), "# Hi\n");
+    for (const out of ["deck.qmd", "./deck.qmd", "notes.md"]) {
+      const { code, stderr } = await cli(["render", "deck.qmd", "-o", out], proj);
+      expect(code, out).toBe(EXIT_USAGE);
+      expect(stderr, out).toMatch(/overwrite the deck|must be an \.html file/);
+    }
+    expect(readFileSync(join(proj, "deck.qmd"), "utf8")).toBe("# Hi\n");
+  });
+
+  test("--print has its own default name; -o creates missing folders, and reports one it can't", async () => {
+    const proj = tempDir();
+    writeFileSync(join(proj, "deck.qmd"), "# Hi\n");
+    expect((await cli(["render", "deck.qmd", "--print"], proj)).stdout).toBe("Output created: deck-print.html\n");
+    expect(existsSync(join(proj, "deck.html"))).toBe(false);
+    expect((await cli(["render", "deck.qmd", "-o", "out/talks/deck.html"], proj)).code).toBe(EXIT_OK);
+    expect(existsSync(join(proj, "out/talks/deck.html"))).toBe(true);
+    writeFileSync(join(proj, "notes"), "");
+    const blocked = await cli(["render", "deck.qmd", "-o", "notes/deck.html"], proj);
+    expect(blocked.code).toBe(EXIT_RENDER_ERROR);
+    expect(blocked.stderr).toMatch(/^error: could not write notes\/deck\.html/);
   }, 60_000);
 
   test("--print writes the print variant", async () => {
@@ -176,21 +204,57 @@ describe("warnings and exit codes", () => {
   });
 });
 
+describe("slipway guide", () => {
+  test("prints the whole README, or the sections a topic names", async () => {
+    const dir = tempDir();
+    expect(await cli(["guide"], dir)).toEqual({ code: EXIT_OK, stdout: README, stderr: "" });
+    const { stdout } = await cli(["guide", "images"], dir);
+    expect(stdout).toMatch(/^## Images and videos\n/);
+    expect(stdout).toContain("HEIC");
+    expect(stdout).not.toContain("## Citations");
+    expect((await cli(["guide", "Image"], dir)).stdout).toBe(stdout);
+    // More than one word; a sub-section on its own; one inside its parent.
+    expect((await cli(["guide", "new", "deck"], dir)).stdout).toMatch(/^## Start a new deck\n/);
+    expect((await cli(["guide", "update"], dir)).stdout).toMatch(/^### Update or uninstall\n/);
+    const install = (await cli(["guide", "install"], dir)).stdout;
+    expect(install).toMatch(/^## Install\n/);
+    expect(install.match(/### Update/g)).toHaveLength(1);
+    expect((await cli(["guide", "--help"], dir)).stdout).toContain("Usage:");
+  });
+
+  test("an unknown topic lists the sections", async () => {
+    for (const topic of ["bogus", "??"]) {
+      const { code, stdout, stderr } = await cli(["guide", topic], tempDir());
+      expect(code).toBe(EXIT_USAGE);
+      expect(stdout).toBe("");
+      expect(stderr).toMatch(/no section on ".*"\. It has:\n  Install\n.*  Images and videos\n/s);
+    }
+  });
+
+  test("every topic --help mentions exists in both guides", () => {
+    const topics = /Also: ([^…]*), …/.exec(USAGE)![1].split(", ");
+    expect(topics).toContain("citations");
+    for (const file of ["README.md", "README-ashell.md"]) {
+      const text = readFileSync(resolve(CLI_ROOT, file), "utf8");
+      for (const topic of ["images", ...topics]) expect(guide(text, topic), `${file}: ${topic}`).toMatch(/^##/);
+    }
+  });
+});
+
 describe("project root detection", () => {
   test("explicit root wins, relative to cwd", () => {
     expect(findProjectRoot("/p/slides/deck.qmd", "/p/slides", "..")).toBe(resolve("/p"));
   });
 
-  test("nearest _quarto.yml ancestor, else cwd if the deck is under it, else the deck's folder", () => {
+  test("--root, else the nearest _quarto.yml above the deck, else the deck's folder — never the cwd", () => {
     const base = tempDir();
     mkdirSync(join(base, "proj/slides/deep"), { recursive: true });
     const deck = join(base, "proj/slides/deep/deck.qmd");
     writeFileSync(deck, "# Hi\n");
-    // No _quarto.yml anywhere: cwd contains the deck → cwd.
-    expect(findProjectRoot(deck, join(base, "proj"))).toBe(join(base, "proj"));
-    // cwd unrelated → the deck's folder.
+    expect(findProjectRoot(deck, join(base, "proj"))).toBe(join(base, "proj/slides/deep"));
     expect(findProjectRoot(deck, tempDir())).toBe(join(base, "proj/slides/deep"));
-    // _quarto.yml beats cwd, and the nearest one wins.
+    expect(findProjectRoot(deck, join(base, "proj/slides"), "..")).toBe(join(base, "proj"));
+    // The nearest _quarto.yml wins.
     writeFileSync(join(base, "proj/_quarto.yml"), "");
     expect(findProjectRoot(deck, join(base, "proj/slides/deep"))).toBe(join(base, "proj"));
     writeFileSync(join(base, "proj/slides/_quarto.yml"), "");
@@ -205,7 +269,7 @@ describe("project root detection", () => {
     expect(toProjectPath("/a/b", "/a/b/c/d.qmd")).toBe("c/d.qmd");
   });
 
-  test("hidden folders and node_modules are not part of the project", async () => {
+  test("hidden files and folders and node_modules are not part of the project", async () => {
     const proj = tempDir();
     writeFileSync(join(proj, "deck.qmd"), "---\ntitle: T\n---\n\n# Hi\n");
     for (const dir of [".git", "node_modules/pkg", ".quarto"]) {
@@ -214,6 +278,8 @@ describe("project root detection", () => {
       // theme, the render would fail.
       writeFileSync(join(proj, dir, "a.scss"), ".x { color: $nope; }");
     }
+    writeFileSync(join(proj, "._a.scss"), ".x { color: $nope; }"); // macOS metadata
+    symlinkSync("me@host.123", join(proj, ".#deck.qmd")); // Emacs lock: a dangling link
     const { code } = await cli(["render", "deck.qmd"], proj);
     expect(code).toBe(EXIT_OK);
   }, 60_000);

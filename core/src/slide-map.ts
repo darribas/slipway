@@ -24,6 +24,8 @@
 
 import YAML from "yaml";
 
+import { INCLUDE_RE, findInclude } from "./references";
+
 export interface SlideSpan {
   /** Horizontal index, as reveal.js counts it. */
   h: number;
@@ -35,7 +37,6 @@ export interface SlideSpan {
   endLine: number;
 }
 
-const INCLUDE_RE = /\{\{<\s*include\s+([^\s>]+)\s*>\}\}/g;
 const FRONTMATTER_OPEN = /^---\s*$/;
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
 const DIV_RE = /^ {0,3}:{3,}\s*(.*)$/;
@@ -70,10 +71,7 @@ export function slideMap(qmd: string, includes?: Map<string, string>): SlideSpan
       lines.push({ text, origin });
       return;
     }
-    const expanded = text.replace(INCLUDE_RE, (match, path: string) => {
-      const basename = path.split("/").pop() ?? path;
-      return includes.get(basename) ?? includes.get(path) ?? match;
-    });
+    const expanded = text.replace(INCLUDE_RE, (match, path: string) => findInclude(includes, path) ?? match);
     for (const part of expanded.split("\n")) lines.push({ text: part.replace(/\r$/, ""), origin });
   });
 

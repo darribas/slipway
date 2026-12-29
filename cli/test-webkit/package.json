@@ -1,0 +1,13 @@
+{
+  "name": "slipway-cli-test-webkit",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Runs the built a-Shell script inside WebKit, the engine a-Shell's `jsc` uses, via Playwright. Kept apart from cli/package.json because it needs a browser download.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-timeout=300000 ashell-page.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

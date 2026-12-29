@@ -51,10 +51,15 @@ core/                                  @slipway/core — the shared renderer.
                                        No DOM, no Node built-ins, no fetch,
                                        no bundler-specific imports.
   src/                                 render, sass, preprocess,
-                                       inline-assets, frontmatter,
+                                       media (images and videos, after
+                                       pandoc), inline-assets, frontmatter,
+                                       project (which files a deck needs),
+                                       references, paths (project-folder and
+                                       ignore rules, POSIX path helpers),
                                        path-resolve, print, host (global
-                                       fallbacks), pandoc-core.js (vendored
-                                       wasm glue), index.ts (public API)
+                                       fallbacks), pandoc.js (starts and
+                                       drives pandoc.wasm; from pandoc-wasm),
+                                       index.ts (public API)
   src/generated/assets.ts              git-ignored; reveal.js + KaTeX + print
                                        CSS as strings (scripts/gen-assets.mjs)
   test/render.test.ts                  end-to-end render assertions
@@ -80,17 +85,25 @@ themes/                                bundled themes, one folder each
                                        themes as a project, for tests
 cli/                                   the `slipway` command (Node)
   src/cli.ts                           args, exit codes, render flow
-  src/node-fs.ts, src/root.ts          node:fs ProjectFS, project-root rules
+  src/node-fs.ts, src/root.ts          node:fs ProjectFS, --root handling
   src/bin.ts                           executable entry
   src/args.ts                          usage text + arg parsing (shared)
+  src/guide.ts                         `slipway guide [topic]`: prints the
+                                       bundled README.md (README-ashell.md in
+                                       a-Shell), whole or by section
   src/ashell/                          the a-Shell adapter: one IIFE script
                                        for `jsc` → dist/slipway-ashell.js
   new-deck.sh                          POSIX sh: new deck folder with a
                                        bundled theme (published at /cli/)
+  install.sh                           POSIX sh: install / update slipway in
+                                       a-Shell (published at /cli/)
   scripts/build.mjs                    esbuild → dist/slipway.mjs, copies
                                        pandoc.wasm next to it
   test/cli.test.ts                     in-process + built-artifact tests
   test/ashell.test.ts                  the a-Shell bundle in a node:vm page
+  test-webkit/                         separate package: the a-Shell bundle in
+                                       a real WebKit page (CI; locally with
+                                       SLIPWAY_BROWSER=chromium)
 vscode/                                the VS Code web extension
   package.json                         the extension manifest (publisher
                                        darribas; browser + main → dist/)

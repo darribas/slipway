@@ -133,7 +133,7 @@ describe("render triggers", () => {
   }, 60_000);
 
   test("saving another file in the project (the theme) re-renders the deck once", async () => {
-    const theme = host.openDocument("theme.scss");
+    const theme = host.openDocument("assets/theme.scss");
     const before = api.renderCount();
     host.edit(theme, theme.getText() + "\n.reveal .slipway-test-marker { color: rgb(1, 2, 3); }\n");
     const rendered = nextRender();
