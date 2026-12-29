@@ -100,6 +100,37 @@ jobs:
         run: npm test
         working-directory: cli
 
+  # The built a-Shell script in WebKit, the engine a-Shell's `jsc` runs it in
+  # (the `cli` job checks its logic in a node:vm context, which is V8).
+  ashell-webkit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            core/package-lock.json
+            cli/package-lock.json
+            cli/test-webkit/package-lock.json
+
+      - name: Install dependencies
+        run: for p in core cli cli/test-webkit; do (cd "$p" && npm ci); done
+
+      - name: Build the CLI
+        run: npm run build
+        working-directory: cli
+
+      - name: Install WebKit for Playwright
+        run: npx playwright install --with-deps webkit
+        working-directory: cli/test-webkit
+
+      - name: Render in WebKit
+        run: npm test
+        working-directory: cli/test-webkit
+
   vscode:
     runs-on: ubuntu-latest
     steps:
