@@ -119,8 +119,46 @@ one and stay short.
 
 - **Stay on pandoc.** Safe and working. The cost is hand-copying Quarto behaviour for
   good, while Quarto itself moves to q2's stricter Markdown.
-- **Use Quarto Hub instead of Slipway.** It covers some of the same ground. I didn't
-  evaluate it against your offline iPad, vim and a-Shell needs.
+- **Use Quarto Hub instead of Slipway.** Not a ready replacement: see the next section.
+
+## Quarto Hub as a replacement
+
+**Not today.** It overlaps a lot on editing, but falls short on offline use, iPad and
+presenting. It is worth using to co-write decks. This comes from reading Hub's code in
+q2 `8f5fa16` and its site's source (`quarto-dev/quarto-hub` `e394951`). I haven't run
+Hub or signed in.
+
+There are two versions:
+
+- **Hosted Hub** is an experimental, invite-only preview. It needs an approved Google
+  account, and its sign-in page says to use test data only.
+- **A local editor** needs no account or server and keeps projects in the browser. It is
+  built and tested, and planned for `try.quarto.org`. I couldn't confirm it is live.
+
+| | Slipway | Quarto Hub |
+|---|---|---|
+| `.qmd` editing with preview, file tree, zip import/export | Yes | Yes |
+| Custom SCSS themes | Yes | Yes; our themes are untested there |
+| Slide preview offline | Yes | Not after a reload in the local editor; hosted Hub's docs conflict |
+| iPad | Main target | Local editor's plan claims desktop browsers only |
+| Vim keys | Always on | None found |
+| Presenting | Present mode with menu, search, zoom and notes | Full-screen preview without those |
+| Deck options such as slide size and transitions | Followed | Fixed values in the preview |
+| Single-file HTML deck | Yes | No download found; there is a printable tab |
+| Live collaboration, comments, history | No | Yes, in hosted Hub |
+| Word, PowerPoint and similar import/export | No | Yes |
+
+- **Offline** is the blocker. Hub's own test (`e2e-local-editor/offline.chromium.spec.ts`)
+  confirms that after an offline reload of the local editor, editing works but the
+  preview does not come back.
+- **Sharing:** a hosted Hub project link gives permanent edit access and can't be revoked.
+
+This doesn't change the recommendation above. Hub runs on q2, so a q2 engine in Slipway
+should make decks easier to move between the two by zip.
+
+Look again once the local editor is public. If it gains offline preview and iPad
+support, much of Slipway's editor would be redundant, leaving mainly the themes, vim
+keys and presenting features.
 
 ## Decisions for you
 
