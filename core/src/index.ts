@@ -8,9 +8,7 @@ export { buildPrintVariant } from "./print";
 export { buildRenderInputs, buildRenderInputsSync, relativeTo } from "./project";
 export type { ProjectFS, ProjectFSSync } from "./project";
 export * as paths from "./paths";
-export { createPandocInstance } from "./pandoc-core.js";
-export { createPandocInstanceSync } from "./pandoc-sync.js";
-export type { PandocInstanceSync } from "./pandoc-sync.js";
+export { createPandocInstance, createPandocInstanceSync } from "./pandoc.js";
 export { extractDeclarations } from "./frontmatter";
 export type { Declarations } from "./frontmatter";
 export { resolveDeclaredPath, rebaseChildPath } from "./path-resolve";
@@ -30,6 +28,7 @@ export { base64Encode } from "./host";
 export type {
   FileMap,
   PandocInstance,
+  PandocInstanceSync,
   PandocJob,
   PandocOutput,
   ProjectFile,

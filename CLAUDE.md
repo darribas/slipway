@@ -57,8 +57,9 @@ core/                                  @slipway/core — the shared renderer.
                                        references, paths (project-folder and
                                        ignore rules, POSIX path helpers),
                                        path-resolve, print, host (global
-                                       fallbacks), pandoc-core.js (vendored
-                                       wasm glue), index.ts (public API)
+                                       fallbacks), pandoc.js (starts and
+                                       drives pandoc.wasm; from pandoc-wasm),
+                                       index.ts (public API)
   src/generated/assets.ts              git-ignored; reveal.js + KaTeX + print
                                        CSS as strings (scripts/gen-assets.mjs)
   test/render.test.ts                  end-to-end render assertions

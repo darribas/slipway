@@ -4,9 +4,9 @@ import { extractDeclarations } from "./frontmatter";
 import { injectRevealConfigOverride, injectSandboxCompat, inlineFontUrls, inlineKatexAssets, inlineRevealAssets, inlineThemeCss } from "./inline-assets";
 import { base64Encode, now } from "./host";
 import { embedMedia } from "./media";
-import type { PandocInstanceSync } from "./pandoc-sync.js";
 import type {
   PandocInstance,
+  PandocInstanceSync,
   PandocJob,
   PandocOutput,
   RenderDiagnostic,
@@ -191,7 +191,7 @@ export async function renderDeck(
   return finalizeRender(job, out);
 }
 
-/** renderDeck for a synchronous pandoc instance (see pandoc-sync.js). */
+/** renderDeck for a synchronous pandoc instance. */
 export function renderDeckSync(pandoc: PandocInstanceSync, inputs: RenderInputs): RenderResult {
   const job = prepareRender(inputs);
   return finalizeRender(job, pandoc.convert(job.options, job.stdin, job.files));

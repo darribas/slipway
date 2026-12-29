@@ -1118,6 +1118,14 @@ Goldens unchanged. CLI 0.4.0.
 
 CLI 0.5.0.
 
+### Increment 48: one pandoc wrapper
+
+`core/src/pandoc.js` replaces the 400-line vendored `pandoc-core.js` and its short synchronous twin `pandoc-sync.js`. `createPandocInstance` and `createPandocInstanceSync` now differ only in how they compile the wasm; starting Haskell and running a conversion are shared. What went: Blob inputs, output files and extracted media, `query()` and the legacy `pandoc()` call, none of which Slipway used. The upstream credit and licence note stay in the file.
+
+It also fixes a bug: the vendored `convert()` paused between clearing pandoc's virtual files and running it, so overlapping renders on one instance lost each other's bibliography or theme (two of three did in the new test). A conversion now runs start to finish. The extension's render queue stays: it also keeps the *results* in order.
+
+Goldens unchanged. CLI 0.6.0.
+
 ## Repo cleanup (deferred)
 
 Small tidy-ups to land at the next natural stopping point — none are blocking, all are bookkeeping. (`phase0/` removal and KaTeX inlining were cleared — see increments 25 and 22.)
