@@ -148,13 +148,32 @@ describe("slipway-ashell.js — same HTML as every other surface", () => {
   test("_quarto.yml marks the root; hidden folders and node_modules are ignored", () => {
     const proj = tempCopy(DEMO);
     writeFileSync(join(proj, "_quarto.yml"), "");
-    cpSync(join(proj, "theme.scss"), join(tempCopy(), "x.scss"));
     for (const dir of [".git", "node_modules"]) {
       cpSync(join(proj, "demos"), join(proj, dir), { recursive: true });
       writeFileSync(join(proj, dir, "a.scss"), ".x { color: $nope; }");
     }
     window.run(join(proj, "demos"), "render", "imago-showcase.qmd");
     expect(sha(join(proj, "demos/imago-showcase.html"))).toBe(GOLDENS["demo-imago-showcase"].sha256);
+  }, 60_000);
+
+  test("everything comes from the deck's own folder, wherever the command runs", () => {
+    // Three talks side by side, rendered from the folder that holds them:
+    // the project used to be that folder, so gamma got alpha's theme.
+    const talks = tempCopy();
+    for (const t of ["alpha", "beta", "gamma"]) {
+      mkdirSync(join(talks, t, "assets"), { recursive: true });
+      writeFileSync(join(talks, t, "deck.qmd"), `# ${t}\n\n![](pic.png)\n`);
+      writeFileSync(join(talks, t, "assets/theme.scss"), `.theme-${t} { color: red; }`);
+      writeFileSync(join(talks, t, "assets/pic.png"), t);
+    }
+    window.reads.length = 0;
+    expect(window.run(talks, "render", "gamma/deck.qmd").printed).toBe("Output created: gamma/deck.html");
+    const fromParent = readFileSync(join(talks, "gamma/deck.html"), "utf8");
+    expect(fromParent.match(/theme-\w+/g)).toEqual(["theme-gamma"]);
+    expect(fromParent).toContain(Buffer.from("gamma").toString("base64"));
+    expect(window.reads.filter((p) => !p.startsWith(join(talks, "gamma")) && !p.endsWith("pandoc.wasm"))).toEqual([]);
+    window.run(join(talks, "gamma"), "render", "deck.qmd");
+    expect(readFileSync(join(talks, "gamma/deck.html"), "utf8")).toBe(fromParent);
   }, 60_000);
 
   test("warnings and errors are printed; a failed render writes nothing", () => {

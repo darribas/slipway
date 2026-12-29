@@ -62,7 +62,7 @@ pick up theme updates. It refuses to overwrite an existing folder.
 ```sh
 slipway render deck.qmd                  # writes deck.html next to deck.qmd
 slipway render deck.qmd -o out.html
-slipway render slides/deck.qmd --root .  # project root = current folder
+slipway render slides/deck.qmd --root .  # look things up in the current folder
 slipway render deck.qmd --print          # writes deck-print.html, for "Save as PDF" in Safari
 slipway render deck.qmd --verbose        # also show informational notes
 slipway --help
@@ -80,15 +80,16 @@ needs no connection.
 
 ### Where it looks for the theme, bibliography, images and includes
 
-In the *project root*: `--root <dir>` if given; otherwise the nearest folder
-above the deck containing `_quarto.yml`; otherwise the current folder if the
-deck is under it; otherwise the deck's own folder. Paths in the deck's YAML
-are resolved forgivingly, as in the app (`theme: ../assets/imago.scss` finds
-`assets/imago.scss` in the root). Hidden folders and `node_modules` are
-ignored.
+In the deck's own folder and the folders inside it. It doesn't matter which
+folder you run `slipway` from, so `slipway render talks/may/deck.qmd` only
+looks in `talks/may`. Hidden files and `node_modules` are ignored.
 
-So if a deck in `slides/` uses `../assets/…`, either run it from the project
-folder (`slipway render slides/deck.qmd`) or pass `--root ..`.
+Paths that start with `../` reach outside, as in Quarto: `theme:
+../assets/imago.scss` in `talks/may/deck.qmd` uses `talks/assets/imago.scss`.
+
+To share one folder between several decks without writing `../`, put a file
+called `_quarto.yml` in it (it can be empty): decks below it then look things
+up from there. `--root <dir>` does the same for a single run.
 
 ## Good to know
 

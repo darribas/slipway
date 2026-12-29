@@ -14,7 +14,7 @@ Needs Node.js 20 or newer. There is no registry package; install the tarball
 straight from the project site:
 
 ```sh
-npm install -g https://darribas.github.io/slipway/cli/slipway-cli-0.2.0.tgz
+npm install -g https://darribas.github.io/slipway/cli/slipway-cli-0.3.0.tgz
 ```
 
 The tarball is about 16 MB (it carries `pandoc.wasm`, 56 MB unpacked) and has
@@ -30,7 +30,7 @@ the project's [GitHub Releases](https://github.com/darribas/slipway/releases)
 ```sh
 slipway render deck.qmd                 # writes deck.html next to deck.qmd
 slipway render deck.qmd -o out.html
-slipway render slides/deck.qmd --root . # project root = current folder
+slipway render slides/deck.qmd --root . # look things up in the current folder
 slipway render deck.qmd --print         # writes deck-print.html, for "Save as PDF"
 slipway --version
 ```
@@ -42,18 +42,18 @@ folders that don't exist yet.
 
 ### Project root
 
-The deck's `theme:` and `bibliography:`, its images, fonts and
-`{{< include >}}` files are looked up in the *project root*:
+The deck's theme, bibliography, images, fonts and `{{< include >}}` files are
+looked up in its *project folder*:
 
 1. `--root <dir>` if given; otherwise
 2. the nearest folder above the deck that contains `_quarto.yml`; otherwise
-3. the current directory, if the deck is somewhere under it; otherwise
-4. the deck's own folder.
+3. the deck's own folder.
 
-Paths are resolved forgivingly, exactly as in the app: `theme:
-../assets/imago.scss` finds `assets/imago.scss` in the root, and a bare file
-name is enough when it is unambiguous. Hidden folders and `node_modules` are
-ignored.
+Where you run the command from makes no difference. A path that starts with
+`../` is followed out of the project folder, as in Quarto: `theme:
+../assets/imago.scss` uses that file if it exists. Otherwise paths are resolved
+forgivingly inside the project folder: a bare file name is enough when it is
+unambiguous. Hidden files and folders and `node_modules` are ignored.
 
 ### Output, warnings, exit codes
 

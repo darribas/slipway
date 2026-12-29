@@ -28,6 +28,7 @@ import {
   buildPrintVariant,
   buildRenderInputsSync,
   createPandocInstanceSync,
+  paths,
   renderDeckSync,
 } from "@slipway/core";
 import type { PandocInstanceSync, ProjectFSSync } from "@slipway/core";
@@ -36,7 +37,8 @@ import pkg from "../../package.json";
 import { UsageError, USAGE, checkOutput, defaultOutputName, parseRenderArgs } from "../args";
 import type { RenderArgs } from "../args";
 import { base64ToBytes } from "./base64";
-import { basename, dirname, relativeTo, resolvePath, stripExtension } from "./posix";
+
+const { basename, dirname, extname, isIgnoredProjectPath, pathInside, resolvePath } = paths;
 
 /** The object a-Shell's page provides (wasm.html). Paths may be relative to the shell's cwd. */
 declare const jsc: {
@@ -70,15 +72,11 @@ function currentDirectory(): string {
   return env.PWD || ".";
 }
 
-function skip(name: string): boolean {
-  return name === "" || name === "node_modules" || name.startsWith(".");
-}
-
 /** The project folder, read through jsc. Same ignore rule and order as every other surface. */
 function jscProjectFS(root: string): ProjectFSSync {
   const walk = (rel: string, found: string[]): string[] => {
     for (const name of jsc.listFiles(rel ? `${root}/${rel}` : root)) {
-      if (skip(name)) continue;
+      if (name === "" || isIgnoredProjectPath(name)) continue;
       const path = rel ? `${rel}/${name}` : name;
       if (jsc.isDirectory(`${root}/${path}`)) walk(path, found);
       else found.push(path);
@@ -87,19 +85,10 @@ function jscProjectFS(root: string): ProjectFSSync {
   };
   return {
     listFiles: () => walk("", []).sort(),
-    readText: (path) => jsc.readFile(`${root}/${path}`),
-    readBytes: (path) => base64ToBytes(jsc.readFileBase64(`${root}/${path}`)),
+    isFile: (path) => jsc.isFile(resolvePath(root, path)),
+    readText: (path) => jsc.readFile(resolvePath(root, path)),
+    readBytes: (path) => base64ToBytes(jsc.readFileBase64(resolvePath(root, path))),
   };
-}
-
-/** --root, else nearest ancestor with _quarto.yml, else cwd if the deck is under it, else the deck's folder. */
-function findProjectRoot(deck: string, cwd: string, explicit: string | undefined): string {
-  if (explicit) return resolvePath(cwd, explicit, env.HOME);
-  for (let dir = dirname(deck); ; dir = dirname(dir)) {
-    if (jsc.isFile(`${dir}/_quarto.yml`) || jsc.isFile(`${dir}/_quarto.yaml`)) return dir;
-    if (dir === "/" || dir === ".") break;
-  }
-  return relativeTo(cwd, deck) ? cwd : dirname(deck);
 }
 
 interface Cached {
@@ -166,13 +155,13 @@ function render(args: RenderArgs): void {
   const cwd = currentDirectory();
   const deck = resolvePath(cwd, args.deck, env.HOME);
   if (!jsc.isFile(deck)) throw new UsageError(`deck not found: ${args.deck}`);
-  const root = findProjectRoot(deck, cwd, args.root);
+  const root = args.root ? resolvePath(cwd, args.root, env.HOME) : paths.findProjectRoot(deck, (p) => jsc.isFile(p));
   if (!jsc.isDirectory(root)) throw new UsageError(`project root is not a directory: ${args.root ?? root}`);
-  const deckPath = relativeTo(root, deck);
+  const deckPath = pathInside(root, deck);
   if (!deckPath) throw new UsageError(`the deck is not inside the project root (${root})`);
   const target = args.output
     ? resolvePath(cwd, args.output, env.HOME)
-    : `${dirname(deck)}/${defaultOutputName(stripExtension(basename(deck)), args.print)}`;
+    : `${dirname(deck)}/${defaultOutputName(basename(deck).slice(0, basename(deck).length - extname(deck).length), args.print)}`;
   checkOutput(target, deck, args.output ?? target);
 
   const inputs = buildRenderInputsSync(deckPath, jscProjectFS(root));
@@ -194,7 +183,7 @@ function render(args: RenderArgs): void {
   const expected = new TextEncoder().encode(html).length;
   const written = jsc.getFileSize(target);
   if (written !== expected) throw new Error(`${target} was not written intact (${written} of ${expected} bytes)`);
-  out(`Output created: ${relativeTo(cwd, target) ?? target}`);
+  out(`Output created: ${pathInside(cwd, target) ?? target}`);
 }
 
 function main(argv: string[]): void {

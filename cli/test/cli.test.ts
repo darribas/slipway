@@ -10,7 +10,7 @@
 
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -205,16 +205,15 @@ describe("project root detection", () => {
     expect(findProjectRoot("/p/slides/deck.qmd", "/p/slides", "..")).toBe(resolve("/p"));
   });
 
-  test("nearest _quarto.yml ancestor, else cwd if the deck is under it, else the deck's folder", () => {
+  test("--root, else the nearest _quarto.yml above the deck, else the deck's folder — never the cwd", () => {
     const base = tempDir();
     mkdirSync(join(base, "proj/slides/deep"), { recursive: true });
     const deck = join(base, "proj/slides/deep/deck.qmd");
     writeFileSync(deck, "# Hi\n");
-    // No _quarto.yml anywhere: cwd contains the deck → cwd.
-    expect(findProjectRoot(deck, join(base, "proj"))).toBe(join(base, "proj"));
-    // cwd unrelated → the deck's folder.
+    expect(findProjectRoot(deck, join(base, "proj"))).toBe(join(base, "proj/slides/deep"));
     expect(findProjectRoot(deck, tempDir())).toBe(join(base, "proj/slides/deep"));
-    // _quarto.yml beats cwd, and the nearest one wins.
+    expect(findProjectRoot(deck, join(base, "proj/slides"), "..")).toBe(join(base, "proj"));
+    // The nearest _quarto.yml wins.
     writeFileSync(join(base, "proj/_quarto.yml"), "");
     expect(findProjectRoot(deck, join(base, "proj/slides/deep"))).toBe(join(base, "proj"));
     writeFileSync(join(base, "proj/slides/_quarto.yml"), "");
@@ -229,7 +228,7 @@ describe("project root detection", () => {
     expect(toProjectPath("/a/b", "/a/b/c/d.qmd")).toBe("c/d.qmd");
   });
 
-  test("hidden folders and node_modules are not part of the project", async () => {
+  test("hidden files and folders and node_modules are not part of the project", async () => {
     const proj = tempDir();
     writeFileSync(join(proj, "deck.qmd"), "---\ntitle: T\n---\n\n# Hi\n");
     for (const dir of [".git", "node_modules/pkg", ".quarto"]) {
@@ -238,6 +237,8 @@ describe("project root detection", () => {
       // theme, the render would fail.
       writeFileSync(join(proj, dir, "a.scss"), ".x { color: $nope; }");
     }
+    writeFileSync(join(proj, "._a.scss"), ".x { color: $nope; }"); // macOS metadata
+    symlinkSync("me@host.123", join(proj, ".#deck.qmd")); // Emacs lock: a dangling link
     const { code } = await cli(["render", "deck.qmd"], proj);
     expect(code).toBe(EXIT_OK);
   }, 60_000);
